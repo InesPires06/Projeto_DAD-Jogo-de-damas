@@ -16,6 +16,7 @@ class Game extends Model
             'is_draw' => 'boolean',
             'is_bot' => 'boolean',
             'moves' => 'array',
+            'board_state' => 'array', 
             'began_at' => 'datetime',
             'ended_at' => 'datetime',
         ];
