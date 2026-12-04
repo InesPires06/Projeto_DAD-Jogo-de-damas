@@ -1,24 +1,19 @@
 import { createRouter, createWebHistory } from 'vue-router'
-
-//paginas que criamos src/pages/
+import { useAuthStore } from '@/stores/auth'
+// Páginas criadas em src/pages/
 import LobbyPage from '@/pages/LobbyPage.vue'
 import GamePage from '@/pages/GamePage.vue'
 import ProfilePage from '@/pages/ProfilePage.vue'
 import WalletPage from '@/pages/WalletPage.vue'
 import AdminDashboard from '@/pages/AdminDashboard.vue'
 
-//paginas que criamos src/pages/auth
+// Páginas criadas em src/pages/auth/
 import LoginPage from '@/pages/auth/LoginPage.vue'
 import RegisterPage from '@/pages/auth/RegisterPage.vue'
-
-//paginas ja criadas na entrega intermedia
-//import LaravelPage from '@/pages/laravel/LaravelPage.vue'
-//import WebsocketsPage from '@/pages/websockets/WebsocketsPage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    // Se o utilizador aceder a '/', vai para o Lobby
     {
       path: '/',
       redirect: '/lobby',
@@ -39,7 +34,7 @@ const router = createRouter({
       component: RegisterPage,
     },
     {
-      path: '/game/:id', // O ':id' permite passar o ID da partida (ex: /game/12)
+      path: '/game/:id',
       name: 'game',
       component: GamePage,
       props: true,
@@ -48,18 +43,35 @@ const router = createRouter({
       path: '/profile',
       name: 'profile',
       component: ProfilePage,
+      meta: { requiresAuth: true }, // Requer Login
     },
     {
       path: '/wallet',
       name: 'wallet',
       component: WalletPage,
+      meta: { requiresAuth: true }, // Requer Login
     },
     {
       path: '/admin',
       name: 'admin',
       component: AdminDashboard,
+      meta: { requiresAuth: true, requiresAdmin: true }, // Requer Admin
     },
   ],
 })
 
+// Guarda Global de Navegação (Proteção contra acessos não autorizados)
+router.beforeEach((to, from, next) => {
+  const authStore = useAuthStore()
+
+  // 1\. Se a rota exigir autenticação e o utilizador não estiver ligado -> Vai para o Login
+  if (to.meta.requiresAuth && !authStore.isLoggedIn) {
+    return next({ name: 'login' })
+  }
+  // 2\. Se a rota exigir permissão de Admin e o utilizador não for Admin -&gt; Envia para o Lobby
+  if (to.meta.requiresAdmin && !authStore.isAdmin) {
+    return next({ name: 'lobby' })
+  }
+  next()
+})
 export default router

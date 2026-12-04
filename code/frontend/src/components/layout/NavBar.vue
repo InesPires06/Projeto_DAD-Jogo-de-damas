@@ -1,78 +1,83 @@
 <script setup>
-import { Badge } from '@/components/ui/badge'
-import {
-  NavigationMenu,
-  NavigationMenuContent,
-  NavigationMenuItem,
-  NavigationMenuLink,
-  NavigationMenuList,
-  NavigationMenuTrigger,
-} from '@/components/ui/navigation-menu'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
+const router = useRouter()
 const authStore = useAuthStore()
+
+const handleLogout = async () => {
+  await authStore.logout()
+  router.push({ name: 'login' })
+}
 </script>
 
 <template>
-  <header class="border-b bg-background">
-    <nav class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-      <!-- Título / Logo do Jogo -->
-      <RouterLink to="/" class="text-lg font-bold text-amber-600 dark:text-amber-400">
-        Jogo de Damas
+  <header class="bg-amber-950 text-amber-100 border-b border-amber-800 shadow-lg">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+      
+      <!-- Logo / Título do Clube -->
+      <RouterLink to="/lobby" class="flex items-center space-x-2 font-serif font-bold text-lg text-amber-200 hover:text-white transition-colors">
+        <span class="text-xl">👑</span>
+        <span>Clube de Damas</span>
       </RouterLink>
 
-      <!-- Links Principais da Plataforma -->
-      <div class="flex items-center space-x-4">
-        <RouterLink to="/lobby" class="text-sm font-medium hover:underline"> Lobby </RouterLink>
-        <RouterLink to="/wallet" class="text-sm font-medium hover:underline"> Carteira </RouterLink>
-        <RouterLink to="/profile" class="text-sm font-medium hover:underline"> Perfil </RouterLink>
-      </div>
+      <!-- Navegação Principal -->
+      <nav class="flex items-center space-x-6 text-sm font-medium">
+        <RouterLink to="/lobby" class="hover:text-amber-300 transition-colors">
+          Lobby
+        </RouterLink>
 
-      <!-- Menu Dropdown para as Páginas de Teste da Entrega Intermédia -->
-      <NavigationMenu>
-        <NavigationMenuList>
-          <NavigationMenuItem>
-            <NavigationMenuTrigger class="h-8 text-xs">Testes</NavigationMenuTrigger>
-            <NavigationMenuContent>
-              <ul class="w-44 p-2">
-                <li>
-                  <NavigationMenuLink as-child>
-                    <RouterLink to="/laravel" class="block p-2 text-sm hover:bg-accent rounded">
-                      Laravel Test
-                    </RouterLink>
-                  </NavigationMenuLink>
-                </li>
-                <li>
-                  <NavigationMenuLink as-child>
-                    <RouterLink to="/websockets" class="block p-2 text-sm hover:bg-accent rounded">
-                      WebSockets Test
-                    </RouterLink>
-                  </NavigationMenuLink>
-                </li>
-              </ul>
-            </NavigationMenuContent>
-          </NavigationMenuItem>
-        </NavigationMenuList>
-      </NavigationMenu>
-
-      <!-- Área de Autenticação / Perfil do Utilizador -->
-      <div class="ml-auto flex items-center space-x-3">
+        <!-- Links para Utilizadores Autenticados -->
         <template v-if="authStore.isLoggedIn">
-          <Badge variant="default">
+          <RouterLink to="/wallet" class="hover:text-amber-300 transition-colors flex items-center space-x-1">
+            <span>Carteira</span>
+          </RouterLink>
+
+          <RouterLink to="/profile" class="hover:text-amber-300 transition-colors">
+            Perfil
+          </RouterLink>
+
+          <!-- Link EXCLUSIVO para Administradores -->
+          <RouterLink 
+            v-if="authStore.isAdmin" 
+            to="/admin" 
+            class="px-3 py-1 rounded-lg bg-amber-800 text-amber-200 hover:bg-amber-700 font-semibold border border-amber-600 transition-colors"
+          >
+            🛡️ Administração
+          </RouterLink>
+        </template>
+      </nav>
+
+      <!-- Botões de Sessão (Login / Registar / Logout) -->
+      <div class="flex items-center space-x-3 text-xs">
+        <template v-if="authStore.isLoggedIn">
+          <span class="text-amber-300/80 font-mono hidden sm:inline">
             {{ authStore.user?.name || 'Jogador' }}
-          </Badge>
+          </span>
+          <button 
+            @click="handleLogout"
+            class="px-3 py-1.5 rounded-xl bg-amber-900/80 hover:bg-rose-900 text-amber-200 hover:text-white border border-amber-700/60 transition-colors font-semibold"
+          >
+            Sair
+          </button>
         </template>
 
         <template v-else>
-          <RouterLink to="/login" class="text-sm font-medium hover:underline"> Entrar </RouterLink>
-          <RouterLink
-            to="/register"
-            class="text-sm font-medium px-3 py-1.5 rounded bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+          <RouterLink 
+            to="/login" 
+            class="px-3.5 py-1.5 rounded-xl bg-amber-900 hover:bg-amber-800 text-amber-200 border border-amber-700 transition-colors font-semibold"
+          >
+            Entrar
+          </RouterLink>
+          <RouterLink 
+            to="/register" 
+            class="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-amber-950 font-bold transition-all shadow-sm"
           >
             Registar
           </RouterLink>
         </template>
       </div>
-    </nav>
+
+    </div>
   </header>
 </template>
