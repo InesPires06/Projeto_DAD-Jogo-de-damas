@@ -5,6 +5,7 @@ import LobbyPage from '@/pages/LobbyPage.vue'
 import GamePage from '@/pages/GamePage.vue'
 import ProfilePage from '@/pages/ProfilePage.vue'
 import WalletPage from '@/pages/WalletPage.vue'
+import AdminDashboard from '@/pages/AdminDashboard.vue'
 
 //paginas que criamos src/pages/auth
 import LoginPage from '@/pages/auth/LoginPage.vue'
@@ -52,6 +53,11 @@ const router = createRouter({
       path: '/wallet',
       name: 'wallet',
       component: WalletPage,
+    },
+    {
+      path: '/admin',
+      name: 'admin',
+      component: AdminDashboard,
     },
   ],
 })
