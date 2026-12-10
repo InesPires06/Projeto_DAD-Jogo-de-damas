@@ -15,6 +15,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => token.value !== null)
 
+  const isAdmin = computed(() => user.value?.type === 'A' || user.value?.role === 'Admin')
+
   function clearSession() {
     token.value = null
     user.value = null
@@ -43,5 +45,5 @@ export const useAuthStore = defineStore('auth', () => {
     return response
   }
 
-  return { token, user, isLoggedIn, login, logout, fetchUser }
+  return { token, user, isLoggedIn, isAdmin, login, logout, fetchUser }
 })
