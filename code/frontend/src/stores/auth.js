@@ -1,3 +1,4 @@
+
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import axios from 'axios'
@@ -16,6 +17,11 @@ export const useAuthStore = defineStore('auth', () => {
   const isLoggedIn = computed(() => token.value !== null)
 
   const isAdmin = computed(() => user.value?.type === 'A' || user.value?.role === 'Admin')
+
+  // Nome apresentado na aplicação
+  const displayName = computed(() => {
+    return isLoggedIn.value ? user.value?.name || 'anonymous' : 'anonymous'
+  })
 
   function clearSession() {
     token.value = null
@@ -45,5 +51,14 @@ export const useAuthStore = defineStore('auth', () => {
     return response
   }
 
-  return { token, user, isLoggedIn, isAdmin, login, logout, fetchUser }
+  return {
+    token,
+    user,
+    isLoggedIn,
+    isAdmin,
+    displayName,
+    login,
+    logout,
+    fetchUser,
+  }
 })
