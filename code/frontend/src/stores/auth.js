@@ -1,24 +1,23 @@
-
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import axios from 'axios'
 import { useSocketStore } from './socket'
 
-const api = axios.create({
-  baseURL: `${import.meta.env.VITE_API_URL}/api`,
-})
-
 export const useAuthStore = defineStore('auth', () => {
   const socketStore = useSocketStore()
 
-  const token = ref(null)
-  const user = ref(null)
+  // 1. Vai buscar o token ao localStorage ao iniciar (para não perder no refresh)
+  const token = ref(localStorage.getItem('auth_token') || null)
+  const user = ref(JSON.parse(localStorage.getItem('auth_user')) || null)
+
+  // Se já houver token guardado, configura o Axios global
+  if (token.value) {
+    axios.defaults.headers.common.Authorization = `Bearer ${token.value}`
+  }
 
   const isLoggedIn = computed(() => token.value !== null)
-
   const isAdmin = computed(() => user.value?.type === 'A' || user.value?.role === 'Admin')
 
-  // Nome apresentado na aplicação
   const displayName = computed(() => {
     return isLoggedIn.value ? user.value?.name || 'anonymous' : 'anonymous'
   })
@@ -26,28 +25,41 @@ export const useAuthStore = defineStore('auth', () => {
   function clearSession() {
     token.value = null
     user.value = null
-    delete api.defaults.headers.common.Authorization
+    localStorage.removeItem('auth_token')
+    localStorage.removeItem('auth_user')
+    delete axios.defaults.headers.common.Authorization
   }
 
   async function login(credentials) {
-    const response = await api.post('/login', credentials)
+    // Usar o axios global
+    const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/login`, credentials)
+    
     token.value = response.data.token
     user.value = response.data.user
-    api.defaults.headers.common.Authorization = `Bearer ${token.value}`
+    
+    // Guardar no localStorage
+    localStorage.setItem('auth_token', token.value)
+    localStorage.setItem('auth_user', JSON.stringify(user.value))
+    
+    // Configurar o axios global
+    axios.defaults.headers.common.Authorization = `Bearer ${token.value}`
+    
     socketStore.login(user.value)
     return response
   }
 
   async function logout() {
-    const response = await api.post('/logout')
+    try {
+      await axios.post(`${import.meta.env.VITE_API_URL}/api/logout`)
+    } catch (e) {}
     clearSession()
     socketStore.logout()
-    return response
   }
 
   async function fetchUser() {
-    const response = await api.get('/users/me')
+    const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/users/me`)
     user.value = response.data
+    localStorage.setItem('auth_user', JSON.stringify(user.value))
     return response
   }
 
