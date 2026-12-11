@@ -22,8 +22,14 @@ Route::middleware('auth:sanctum')->group(function () {
     // Wallet routes
     Route::post('/wallet/deposit', [WalletController::class, 'deposit']);
     Route::post('/wallet/withdraw', [WalletController::class, 'withdraw']);
+
+
+    // Game routes
+    Route::get('/games', [GameController::class, 'index']);           // Listar jogos no Lobby
+    Route::post('/games', [GameController::class, 'store']);          // Criar Jogo ("+ Criar Jogo")
+    Route::get('/games/{id}', [GameController::class, 'show']);       // Ver o estado de um jogo
+    Route::post('/games/{id}/join', [GameController::class, 'join']); // Entrar num jogo ("Entrar no Jogo")
+    Route::post('/games/{id}/move', [GameController::class, 'move']); // Fazer um movimento no tabuleiro
+    Route::post('/games/{id}/resign', [GameController::class, 'resign']); // Desistir do jogo
+
 });
-
-// Game move route
-Route::middleware('auth:sanctum')->post('/games/{id}/move', [GameController::class, 'move']);
-
