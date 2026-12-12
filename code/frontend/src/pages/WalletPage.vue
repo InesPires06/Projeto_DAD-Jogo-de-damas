@@ -1,7 +1,13 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 
-const balance = ref(150)
+const authStore = useAuthStore()
+const balance = computed(() => authStore.user?.coins_balance ?? 0)
+
+onMounted(() => {
+  authStore.fetchUser()
+})
 
 // Controlo da Ficha Selecionada (10, 25, 50, 100 ou 'custom')
 const selectedPreset = ref(25)
@@ -30,8 +36,6 @@ const handleDeposit = () => {
     alert('Por favor insere um valor válido de moedas.')
     return
   }
-
-  balance.value += amountToAdd
   
   transactions.value.unshift({
     id: Date.now(),

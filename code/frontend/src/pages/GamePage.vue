@@ -31,6 +31,7 @@ const validMoves = ref([]);
 const gameWinner = ref(null);
 const errorMessage = ref("");
 const showResignModal = ref(false);
+const gameStatus = ref("Pending");
 
 const showError = (msg) => {
   errorMessage.value = msg;
@@ -44,6 +45,7 @@ const fetchGame = async () => {
   try {
     const response = await axios.get(`http://localhost:8000/api/games/${gameId}`);
     const game = response.data;
+    gameStatus.value = game.status;
 
     if (game.player1) {
       playerWhite.value.name = game.player1.name;
@@ -134,11 +136,13 @@ onMounted(() => {
     validMoves.value = []; // Limpa bolinhas no adversário
   });
 
-  socket.on("game_started", (data) => {
+    socket.on("game_started", (data) => {
     playerBlack.value.name = data.player2_name;
+    gameStatus.value = "Playing";
   });
 
   socket.on("game_over", (data) => {
+    gameStatus.value = "Ended";
     let reasonText = "";
     if (data.end_reason === "blocked") {
       reasonText = " (O adversário ficou bloqueado!)";
@@ -161,11 +165,19 @@ onUnmounted(() => {
 // Desistir (com modal)
 const confirmResign = async () => {
   try {
+    if (gameStatus.value === "Pending") {
+      await axios.delete(`http://localhost:8000/api/games/${gameId}`);
+      showResignModal.value = false;
+      router.push("/lobby");
+      return;
+    }
     await axios.post(`http://localhost:8000/api/games/${gameId}/resign`);
     showResignModal.value = false;
+    gameStatus.value = "Ended";
     gameWinner.value = "Desististe. O adversário ganhou o jogo.";
   } catch (error) {
-    console.error(error);
+    showResignModal.value = false;
+    showError(error.response?.data?.error || "Erro ao desistir.");
   }
 };
 
@@ -330,9 +342,9 @@ const offerDraw = () => {
             playerWhite.time
           }}</span>
         </div>
-        <div v-if="!isSpectator" class="pt-4 border-t space-y-2">
+        <div v-if="!isSpectator && gameStatus !== 'Ended'" class="pt-4 border-t space-y-2">
           <button
-            @click="offerDraw"
+            v-if="gameStatus === 'Playing'" @click="offerDraw"
             class="w-full py-1.5 text-xs font-semibold rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
           >
             Oferecer Empate
@@ -341,7 +353,7 @@ const offerDraw = () => {
             @click="showResignModal = true"
             class="w-full py-1.5 text-xs font-semibold rounded bg-rose-50 hover:bg-rose-100 text-rose-700"
           >
-            Desistir
+{{ gameStatus === "Pending" ? "Cancelar jogo" : "Desistir" }}
           </button>
         </div>
       </div>
@@ -369,9 +381,9 @@ const offerDraw = () => {
             playerBlack.time
           }}</span>
         </div>
-        <div v-if="!isSpectator" class="pt-4 border-t space-y-2">
+        <div v-if="!isSpectator && gameStatus !== 'Ended'" class="pt-4 border-t space-y-2">
           <button
-            @click="offerDraw"
+            v-if="gameStatus === 'Playing'" @click="offerDraw"
             class="w-full py-1.5 text-xs font-semibold rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
           >
             Oferecer Empate
@@ -380,7 +392,7 @@ const offerDraw = () => {
             @click="showResignModal = true"
             class="w-full py-1.5 text-xs font-semibold rounded bg-rose-50 hover:bg-rose-100 text-rose-700"
           >
-            Desistir
+{{ gameStatus === "Pending" ? "Cancelar jogo" : "Desistir" }}
           </button>
         </div>
       </div>
@@ -403,10 +415,15 @@ const offerDraw = () => {
       <div
         class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center"
       >
-        <h3 class="text-lg font-bold text-slate-800">Desistir da partida?</h3>
-        <p class="text-sm text-slate-500">
-          Tens a certeza de que queres desistir? O teu adversário será declarado vencedor.
-        </p>
+        <h3 class="text-lg font-bold text-slate-800">
+  {{ gameStatus === "Pending" ? "Cancelar o jogo?" : "Desistir da partida?" }}
+</h3>
+<p v-if="gameStatus === 'Pending'" class="text-sm text-slate-500">
+  O jogo é cancelado e a entrada (se for ranked) é devolvida.
+</p>
+<p v-else class="text-sm text-slate-500">
+  Tens a certeza de que queres desistir? O teu adversário será declarado vencedor.
+</p>
         <div class="flex space-x-3 pt-4">
           <button
             @click="showResignModal = false"
@@ -418,7 +435,7 @@ const offerDraw = () => {
             @click="confirmResign"
             class="flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl"
           >
-            Sim, Desistir
+{{ gameStatus === "Pending" ? "Sim, cancelar" : "Sim, Desistir" }}
           </button>
         </div>
       </div>

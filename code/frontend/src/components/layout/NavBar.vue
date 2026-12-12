@@ -27,6 +27,10 @@ const handleLogout = async () => {
           Lobby
         </RouterLink>
 
+        <RouterLink to="/ranking" class="hover:text-amber-300 transition-colors">
+          Ranking
+        </RouterLink>
+
         <!-- Links para Utilizadores Autenticados -->
         <template v-if="authStore.isLoggedIn">
           <RouterLink to="/wallet" class="hover:text-amber-300 transition-colors flex items-center space-x-1">
