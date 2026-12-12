@@ -4,134 +4,179 @@ namespace App\Services\Checkers;
 
 class GameEngine
 {
-    // Peão Branco = 1, Dama Branca = 2
-    // Peão Preto = -1, Dama Preta = -2
-
-    /**
-     * Valida e aplica um movimento.
-     */
     public function validateMove(array $board, array $move, int $player): ?array
     {
-        $fromRow = $move['from_row'];
-        $fromCol = $move['from_col'];
-        $toRow = $move['to_row'];
-        $toCol = $move['to_col'];
+        $legalMoves = $this->getAllLegalMoves($board, $player);
 
-        $piece = $board[$fromRow][$fromCol];
-        
-        // 1. Verificar se a peça é do jogador correto
-        if ($player === 1 && $piece <= 0) return null; 
-        if ($player === -1 && $piece >= 0) return null; 
-
-        // 2. Verificar se o destino está vazio
-        if ($board[$toRow][$toCol] !== 0) return null;
-
-        // 3. Verificar se há capturas obrigatórias no tabuleiro
-        $hasMandatoryCapture = $this->hasAnyCaptureAvailable($board, $player);
-
-        // 4. Calcular diferença
-        $rowDiff = abs($toRow - $fromRow);
-        $colDiff = abs($toCol - $fromCol);
-
-        if ($rowDiff !== $colDiff) return null; // Não é diagonal
-
-        // --- LÓGICA PARA PEÃO (1 ou -1) ---
-        if (abs($piece) === 1) {
-            // Movimento simples (1 casa)
-            if ($rowDiff === 1) {
-                if ($hasMandatoryCapture) return null; // Bloqueado se houver capturas
-                
-                // Verificar direção (peão só anda para a frente)
-                if ($player === 1 && $toRow > $fromRow) return null; // Branco só sobe
-                if ($player === -1 && $toRow < $fromRow) return null; // Preto só desce
-
-                $board[$toRow][$toCol] = $this->checkPromotion($piece, $toRow);
-                $board[$fromRow][$fromCol] = 0;
-                return $board;
-            }
-
-            // Captura (2 casas)
-            if ($rowDiff === 2) {
-                $midRow = ($fromRow + $toRow) / 2;
-                $midCol = ($fromCol + $toCol) / 2;
-                $midPiece = $board[$midRow][$midCol];
-
-                if ($player === 1 && $midPiece >= 0) return null;
-                if ($player === -1 && $midPiece <= 0) return null;
-
-                $board[$toRow][$toCol] = $this->checkPromotion($piece, $toRow);
-                $board[$fromRow][$fromCol] = 0;
-                $board[$midRow][$midCol] = 0; 
-                return $board;
+        foreach ($legalMoves as $legal) {
+            if ($legal['to_row'] == $move['to_row'] && $legal['to_col'] == $move['to_col'] &&
+                $legal['from_row'] == $move['from_row'] && $legal['from_col'] == $move['from_col']) {
+                return $this->executeMove($board, $legal);
             }
         }
-
-        // --- LÓGICA PARA DAMA (2 ou -2) ---
-        if (abs($piece) === 2) {
-            $directionRow = ($toRow - $fromRow) > 0 ? 1 : -1;
-            $directionCol = ($toCol - $fromCol) > 0 ? 1 : -1;
-
-            // Movimento simples (Dama desliza)
-            if ($rowDiff > 1) {
-                if ($hasMandatoryCapture) return null; // Bloqueado se houver capturas
-
-                // Verificar se o caminho está livre
-                for ($i = 1; $i < $rowDiff; $i++) {
-                    if ($board[$fromRow + ($i * $directionRow)][$fromCol + ($i * $directionCol)] !== 0) {
-                        return null; // Caminho bloqueado
-                    }
-                }
-
-                $board[$toRow][$toCol] = $piece;
-                $board[$fromRow][$fromCol] = 0;
-                return $board;
-            }
-            
-            // Nota: A captura da Dama à distância será implementada no próximo passo.
-        }
-
         return null;
     }
 
-    /**
-     * Transforma um peão em Dama se chegar ao fim do tabuleiro.
-     */
-    private function checkPromotion(int $piece, int $toRow): int
+    public function getAllLegalMoves(array $board, int $player): array
     {
-        if ($piece === 1 && $toRow === 0) return 2;  // Peão Branco vira Dama Branca
-        if ($piece === -1 && $toRow === 7) return -2; // Peão Preto vira Dama Preta
-        return $piece;
+        $allCaptures = $this->findAllCaptures($board, $player);
+        if (count($allCaptures) > 0) {
+            return $this->filterBestCaptures($allCaptures);
+        }
+        return $this->findNormalMoves($board, $player);
     }
 
-    /**
-     * Verifica se o jogador tem alguma captura possível no tabuleiro.
-     */
-    private function hasAnyCaptureAvailable(array $board, int $player): bool
+    private function findNormalMoves(array $board, int $player): array
     {
-        for ($row = 0; $row < 8; $row++) {
-            for ($col = 0; $col < 8; $col++) {
-                $piece = $board[$row][$col];
+        $moves = [];
+        for ($r = 0; $r < 8; $r++) {
+            for ($c = 0; $c < 8; $c++) {
+                $piece = $board[$r][$c];
                 if (($player === 1 && $piece > 0) || ($player === -1 && $piece < 0)) {
-                    $directions = [[-2, -2], [-2, 2], [2, -2], [2, 2]];
-                    foreach ($directions as [$dRow, $dCol]) {
-                        $toRow = $row + $dRow;
-                        $toCol = $col + $dCol;
-                        $midRow = $row + ($dRow / 2);
-                        $midCol = $col + ($dCol / 2);
+                    $directions = abs($piece) === 1 
+                        ? ($player === 1 ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]])
+                        : [[-1, -1], [-1, 1], [1, -1], [1, 1]];
 
-                        if ($toRow >= 0 && $toRow < 8 && $toCol >= 0 && $toCol < 8) {
-                            $midPiece = $board[$midRow][$midCol];
-                            $destPiece = $board[$toRow][$toCol];
-
-                            if ($destPiece === 0) {
-                                if ($player === 1 && $midPiece < 0) return true;
-                                if ($player === -1 && $midPiece > 0) return true;
+                    foreach ($directions as [$dr, $dc]) {
+                        if (abs($piece) === 1) {
+                            $nr = $r + $dr; $nc = $c + $dc;
+                            if ($this->isInside($nr, $nc) && $board[$nr][$nc] === 0) {
+                                $moves[] = ['from_row' => $r, 'from_col' => $c, 'to_row' => $nr, 'to_col' => $nc, 'captures' => []];
+                            }
+                        } else {
+                            $nr = $r + $dr; $nc = $c + $dc;
+                            while ($this->isInside($nr, $nc) && $board[$nr][$nc] === 0) {
+                                $moves[] = ['from_row' => $r, 'from_col' => $c, 'to_row' => $nr, 'to_col' => $nc, 'captures' => []];
+                                $nr += $dr; $nc += $dc;
                             }
                         }
                     }
                 }
             }
         }
-        return false;
+        return $moves;
+    }
+
+    private function findAllCaptures(array $board, int $player): array
+    {
+        $allCaptures = [];
+        for ($r = 0; $r < 8; $r++) {
+            for ($c = 0; $c < 8; $c++) {
+                $piece = $board[$r][$c];
+                if (($player === 1 && $piece > 0) || ($player === -1 && $piece < 0)) {
+                    $this->exploreCaptures($board, $r, $c, $r, $c, $player, $piece, [], $allCaptures, []);
+                }
+            }
+        }
+        return $allCaptures;
+    }
+
+    private function exploreCaptures($board, $startR, $startC, $currentR, $currentC, $player, $piece, $capturedSoFar, &$allCaptures, $visited)
+    {
+        $foundMore = false;
+        $directions = abs($piece) === 1
+            ? ($player === 1 ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]])
+            : [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+
+        foreach ($directions as [$dr, $dc]) {
+            if (abs($piece) === 1) {
+                $midR = $currentR + $dr; $midC = $currentC + $dc;
+                $destR = $currentR + 2 * $dr; $destC = $currentC + 2 * $dc;
+
+                if ($this->isInside($destR, $destC) && $board[$destR][$destC] === 0 && !in_array("$midR,$midC", $visited)) {
+                    $midPiece = $board[$midR][$midC];
+                    if (($player === 1 && $midPiece < 0) || ($player === -1 && $midPiece > 0)) {
+                        $foundMore = true;
+                        $newVisited = array_merge($visited, ["$midR,$midC"]);
+                        // Guardar as coordenadas exatas da peça capturada
+                        $newCaptured = array_merge($capturedSoFar, [['row' => $midR, 'col' => $midC, 'piece' => $midPiece, 'landing_row' => $destR, 'landing_col' => $destC]]);
+                        $this->exploreCaptures($board, $startR, $startC, $destR, $destC, $player, $piece, $newCaptured, $allCaptures, $newVisited);
+                    }
+                }
+            } else {
+                $midR = $currentR + $dr; $midC = $currentC + $dc;
+                $enemyFound = false; $enemyPiece = 0; $enemyR = 0; $enemyC = 0;
+
+                while ($this->isInside($midR, $midC)) {
+                    if ($board[$midR][$midC] !== 0) {
+                        if ($enemyFound) break; 
+                        if (($player === 1 && $board[$midR][$midC] < 0) || ($player === -1 && $board[$midR][$midC] > 0)) {
+                            if (!in_array("$midR,$midC", $visited)) {
+                                $enemyFound = true;
+                                $enemyPiece = $board[$midR][$midC];
+                                $enemyR = $midR; $enemyC = $midC; // Guardar coordenadas do inimigo
+                            } else { break; }
+                        } else { break; }
+                    } else if ($enemyFound) {
+                        $foundMore = true;
+                        $newVisited = array_merge($visited, ["$enemyR,$enemyC"]);
+                        // AQUI: Guardar as coordenadas exatas da peça capturada pela Dama
+                        $newCaptured = array_merge($capturedSoFar, [['row' => $enemyR, 'col' => $enemyC, 'piece' => $enemyPiece, 'landing_row' => $midR, 'landing_col' => $midC]]);
+                        $this->exploreCaptures($board, $startR, $startC, $midR, $midC, $player, $piece, $newCaptured, $allCaptures, $newVisited);
+                    }
+                    $midR += $dr; $midC += $dc;
+                }
+            }
+        }
+
+        if (!$foundMore && count($capturedSoFar) > 0) {
+            $allCaptures[] = [
+                'from_row' => $startR, 'from_col' => $startC, 
+                'to_row' => $currentR, 'to_col' => $currentC,
+                'captures' => $capturedSoFar
+            ];
+        }
+    }
+
+    private function filterBestCaptures(array $captures): array
+    {
+        $maxQuantity = 0;
+        $maxQuality = 0;
+
+        foreach ($captures as $cap) {
+            $quantity = count($cap['captures']);
+            // CORREÇÃO: Aceder a $p['piece'] em vez de $p
+            $quality = count(array_filter($cap['captures'], function($p) { return abs($p['piece']) === 2; }));
+            
+            if ($quantity > $maxQuantity) {
+                $maxQuantity = $quantity;
+                $maxQuality = $quality;
+            } elseif ($quantity === $maxQuantity) {
+                if ($quality > $maxQuality) $maxQuality = $quality;
+            }
+        }
+
+        return array_values(array_filter($captures, function($cap) use ($maxQuantity, $maxQuality) {
+            $quantity = count($cap['captures']);
+            // CORREÇÃO: Aceder a $p['piece'] em vez de $p
+            $quality = count(array_filter($cap['captures'], function($p) { return abs($p['piece']) === 2; }));
+            return $quantity === $maxQuantity && $quality === $maxQuality;
+        }));
+    }
+
+    private function executeMove(array $board, array $move): array
+    {
+        $fromR = $move['from_row']; $fromC = $move['from_col'];
+        $toR = $move['to_row']; $toC = $move['to_col'];
+        $piece = $board[$fromR][$fromC];
+
+        // CORREÇÃO: Remover as peças usando as coordenadas exatas!
+        foreach ($move['captures'] as $cap) {
+            $board[$cap['row']][$cap['col']] = 0;
+        }
+
+        $board[$toR][$toC] = $this->checkPromotion($piece, $toR);
+        $board[$fromR][$fromC] = 0;
+
+        return $board;
+    }
+
+    private function isInside($r, $c) { return $r >= 0 && $r < 8 && $c >= 0 && $c < 8; }
+
+    private function checkPromotion(int $piece, int $toRow): int
+    {
+        if ($piece === 1 && $toRow === 0) return 2;  
+        if ($piece === -1 && $toRow === 7) return -2; 
+        return $piece;
     }
 }

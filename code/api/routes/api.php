@@ -31,5 +31,5 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/games/{id}/join', [GameController::class, 'join']); // Entrar num jogo ("Entrar no Jogo")
     Route::post('/games/{id}/move', [GameController::class, 'move']); // Fazer um movimento no tabuleiro
     Route::post('/games/{id}/resign', [GameController::class, 'resign']); // Desistir do jogo
-
+    Route::post('/games/{id}/valid-moves', [GameController::class, 'validMoves']); //Mostrar movimentos válidos para uma peça selecionada
 });
