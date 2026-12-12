@@ -5,6 +5,7 @@ import LobbyPage from '@/pages/LobbyPage.vue'
 import GamePage from '@/pages/GamePage.vue'
 import ProfilePage from '@/pages/ProfilePage.vue'
 import WalletPage from '@/pages/WalletPage.vue'
+import RankingPage from '@/pages/RankingPage.vue'
 import AdminDashboard from '@/pages/AdminDashboard.vue'
 
 // Páginas criadas em src/pages/auth/
@@ -50,6 +51,11 @@ const router = createRouter({
       name: 'wallet',
       component: WalletPage,
       meta: { requiresAuth: true }, // Requer Login
+    },
+    {
+      path: '/ranking',
+      name: 'ranking',
+      component: RankingPage,
     },
     {
       path: '/admin',

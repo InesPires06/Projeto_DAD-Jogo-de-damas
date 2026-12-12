@@ -38,18 +38,21 @@ onMounted(() => {
 });
 
 // Criar jogo (SEM o header manual)
-const createGame = async () => {
+const createGame = async (gameType) => {
+    if (gameType === "ranked" && !authStore.isLoggedIn) {
+    showError("Tens de iniciar sessão para jogar competitivo.");
+    return;
+  }
   try {
     const response = await axios.post("http://localhost:8000/api/games", {
-      game_type: "casual",
+      game_type: gameType,
       is_bot: false,
     });
 
     const newGameId = response.data.game.id;
     router.push(`/game/${newGameId}`);
-    fetchGames();
   } catch (error) {
-    console.error("Erro ao criar jogo:", error);
+    showError(error.response?.data?.error || "Erro ao criar jogo.");
   }
 };
 
@@ -88,20 +91,20 @@ const joinGame = async (game) => {
       <strong class="font-bold">Ops! </strong> {{ errorMessage }}
     </div>
     <!-- Cabeçalho do Salão -->
-    <div class="flex items-center justify-between">
-      <div>
-        <h1 class="text-3xl font-bold tracking-tight">Salão de Jogos</h1>
-        <p class="text-sm text-slate-500">
-          Encontra uma partida aberta ou cria o teu próprio jogo de Damas.
-        </p>
+    <div class="flex items-center space-x-2">
+        <button
+          @click="createGame('casual')"
+          class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg shadow transition-colors"
+        >
+          + Jogo Casual
+        </button>
+        <button
+          @click="createGame('ranked')"
+          class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white font-medium rounded-lg shadow transition-colors"
+        >
+          + Jogo Competitivo
+        </button>
       </div>
-      <button
-        @click="createGame"
-        class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white font-medium rounded-lg shadow transition-colors"
-      >
-        + Criar Jogo
-      </button>
-    </div>
 
     <!-- Loading -->
     <div v-if="isLoading" class="text-center py-10 text-slate-500">

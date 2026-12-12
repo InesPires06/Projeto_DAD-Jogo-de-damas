@@ -2,55 +2,73 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use App\Models\Game;
+use App\Models\Setting;
 use App\Services\Checkers\GameEngine;
-use Illuminate\Support\Facades\Http; // Para o WebSocket
+use App\Services\GameFinisher;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 
 class GameController extends Controller
 {
-    /**
-     * 1. Listar Jogos (Para o Lobby)
-     */
     public function index()
     {
         $games = Game::with(['player1', 'player2'])
-            ->whereIn('status', ['Pending', 'Playing']) // <-- Mudou aqui
+            ->whereIn('status', ['Pending', 'Playing'])
             ->orderBy('id', 'desc')
             ->get();
 
         return response()->json($games, 200);
     }
 
-
-    /**
-     * 2. Criar Jogo (Botão "+ Criar Jogo")
-     */
     public function store(Request $request)
     {
-        $user = $request->user();
-        $isBot = $request->input('is_bot', false);
+        $request->validate(['game_type' => 'in:casual,ranked']);
 
-        $game = Game::create([
-            'type' => '3',
-            'player1_user_id' => $user->id,
-            'player2_user_id' => null,
-            'is_draw' => false,
-            'match_id' => null,
-            'game_type' => $request->input('game_type', 'casual'),
-            'status' => $isBot ? 'Playing' : 'Pending', // <-- Mudou aqui
-            'is_bot' => $isBot,
-            'board_state' => $this->getInitialBoard(),
-            'current_turn' => 1,
-            'time_left_p1' => 600,
-            'time_left_p2' => 600,
-            'began_at' => now(),
-            'moves' => [],
-            'total_time' => 0,
-            'player1_points' => 0,
-            'player2_points' => 0,
-            'stake' => 0,
-        ]);
+        $user = $request->user();
+        $isBot = $request->boolean('is_bot');
+        $gameType = $request->input('game_type', 'casual');
+        $stake = 0;
+
+        if ($gameType === 'ranked') {
+            if ($isBot) {
+                return response()->json(['error' => 'Jogos contra o bot não podem ser rankeados.'], 422);
+            }
+            $stake = (int) Setting::get('ranked_entry_fee', 5);
+            if ($user->coins_balance < $stake) {
+                return response()->json(['error' => 'Saldo insuficiente para a entrada do jogo.'], 400);
+            }
+        }
+
+        $game = DB::transaction(function () use ($user, $isBot, $gameType, $stake) {
+            $game = Game::create([
+                'type' => '3',
+                'player1_user_id' => $user->id,
+                'player2_user_id' => null,
+                'is_draw' => false,
+                'match_id' => null,
+                'game_type' => $gameType,
+                'status' => $isBot ? 'Playing' : 'Pending',
+                'is_bot' => $isBot,
+                'board_state' => $this->getInitialBoard(),
+                'current_turn' => 1,
+                'time_left_p1' => 600,
+                'time_left_p2' => 600,
+                'began_at' => now(),
+                'moves' => [],
+                'total_time' => 0,
+                'player1_points' => 0,
+                'player2_points' => 0,
+                'stake' => $stake,
+            ]);
+
+            if ($gameType === 'ranked') {
+                GameFinisher::charge($user, $game, $stake);
+            }
+
+            return $game;
+        });
 
         return response()->json([
             'message' => 'Jogo criado com sucesso',
@@ -58,24 +76,18 @@ class GameController extends Controller
         ], 201);
     }
 
-    /**
-     * 3. Ver um Jogo Específico
-     */
     public function show($id)
     {
         $game = Game::with(['player1', 'player2'])->findOrFail($id);
         return response()->json($game, 200);
     }
 
-    /**
-     * 4. Entrar num Jogo (Botão "Entrar no Jogo")
-     */
     public function join(Request $request, $id)
     {
         $game = Game::findOrFail($id);
         $user = $request->user();
 
-        if ($game->player2_user_id !== null) {
+        if ($game->status !== 'Pending' || $game->player2_user_id !== null) {
             return response()->json(['error' => 'Este jogo já está cheio.'], 400);
         }
 
@@ -83,9 +95,19 @@ class GameController extends Controller
             return response()->json(['error' => 'Não podes jogar contra ti próprio.'], 400);
         }
 
-        $game->player2_user_id = $user->id;
-        $game->status = 'Playing';
-        $game->save();
+        if ($game->game_type === 'ranked' && $user->coins_balance < $game->stake) {
+            return response()->json(['error' => 'Saldo insuficiente para a entrada do jogo.'], 400);
+        }
+
+        DB::transaction(function () use ($game, $user) {
+            if ($game->game_type === 'ranked') {
+                GameFinisher::charge($user, $game, (int) $game->stake);
+            }
+            $game->player2_user_id = $user->id;
+            $game->status = 'Playing';
+            $game->began_at = now();
+            $game->save();
+        });
 
         try {
             Http::post('http://localhost:3000/broadcast-move', [
@@ -101,9 +123,31 @@ class GameController extends Controller
         return response()->json(['message' => 'Entraste no jogo', 'game' => $game], 200);
     }
 
-    /**
-     * 5. Fazer um Movimento
-     */
+    public function cancel(Request $request, $id)
+    {
+        $game = Game::findOrFail($id);
+        $user = $request->user();
+
+        if ($game->player1_user_id !== $user->id) {
+            return response()->json(['error' => 'Só o criador pode cancelar o jogo.'], 403);
+        }
+
+        if ($game->status !== 'Pending') {
+            return response()->json(['error' => 'Só podes cancelar jogos à espera de adversário.'], 400);
+        }
+
+        DB::transaction(function () use ($game, $user) {
+            if ($game->game_type === 'ranked' && $game->stake > 0) {
+                GameFinisher::credit($user, $game, (int) $game->stake);
+            }
+            $game->status = 'Interrupted';
+            $game->ended_at = now();
+            $game->save();
+        });
+
+        return response()->json(['message' => 'Jogo cancelado.'], 200);
+    }
+
     public function move(Request $request, $id)
     {
         $game = Game::findOrFail($id);
@@ -151,7 +195,6 @@ class GameController extends Controller
         $game->moves = $moves;
         $game->save();
 
-        // VERIFICAR SE O JOGO ACABOU
         $opponentPieces = 0;
         $hasValidMoves = false;
         $nextPlayer = $game->current_turn;
@@ -162,7 +205,6 @@ class GameController extends Controller
                 if (($nextPlayer === 1 && $piece > 0) || ($nextPlayer === -1 && $piece < 0)) {
                     $opponentPieces++;
                     if (!$hasValidMoves) {
-                        // Verifica se tem jogadas
                         $allMoves = $engine->getAllLegalMoves($newBoard, $nextPlayer);
                         if (count($allMoves) > 0) {
                             $hasValidMoves = true;
@@ -175,13 +217,10 @@ class GameController extends Controller
         $isGameOver = ($opponentPieces === 0 || !$hasValidMoves);
 
         if ($isGameOver) {
-            $game->status = 'Ended';
-            $game->end_reason = ($opponentPieces === 0) ? 'no_pieces' : 'blocked';
-            $game->winner_user_id = ($nextPlayer === 1) ? $game->player2_user_id : $game->player1_user_id;
-            $game->ended_at = now();
-            $game->save();
+            $winnerId = ($nextPlayer === 1) ? $game->player2_user_id : $game->player1_user_id;
+            $reason = ($opponentPieces === 0) ? 'no_pieces' : 'blocked';
+            $game = GameFinisher::finish($game, $winnerId, $reason);
 
-            // Envia apenas o evento de Fim de Jogo
             try {
                 Http::post('http://localhost:3000/broadcast-move', [
                     'gameId' => $game->id,
@@ -194,7 +233,6 @@ class GameController extends Controller
             } catch (\Exception $e) {
             }
         } else {
-            // Envia apenas o evento de Movimento Normal
             try {
                 Http::post('http://localhost:3000/broadcast-move', [
                     'gameId' => $game->id,
@@ -213,32 +251,30 @@ class GameController extends Controller
         ], 200);
     }
 
-    /**
-     * 6. Desistir do Jogo
-     */
     public function resign(Request $request, $id)
     {
         $game = Game::findOrFail($id);
         $user = $request->user();
 
-        // O jogo termina
-        $game->status = 'Ended'; // Usa 'Ended' para ficar de acordo com o resto do sistema
-        $game->end_reason = 'resignation';
+        if ($game->status !== 'Playing') {
+            return response()->json(['error' => 'Só podes desistir de um jogo em curso.'], 400);
+        }
 
-        // Quem desistiu perde, o outro ganha
-        $game->winner_user_id = ($game->player1_user_id === $user->id) ? $game->player2_user_id : $game->player1_user_id;
-        $game->ended_at = now();
-        $game->save();
+        if ($user->id !== $game->player1_user_id && $user->id !== $game->player2_user_id) {
+            return response()->json(['error' => 'Não fazes parte deste jogo.'], 403);
+        }
 
-        // AVISAR O WEBSOCKET QUE O JOGO TERMINOU POR DESISTÊNCIA
+        $winnerId = ($game->player1_user_id === $user->id) ? $game->player2_user_id : $game->player1_user_id;
+        $game = GameFinisher::finish($game, $winnerId, 'resignation');
+
         try {
             Http::post('http://localhost:3000/broadcast-move', [
                 'gameId' => $game->id,
                 'boardState' => $game->board_state,
                 'currentTurn' => $game->current_turn,
-                'event' => 'game_over', // Evento de fim de jogo
+                'event' => 'game_over',
                 'winner_id' => $game->winner_user_id,
-                'end_reason' => 'resignation' // Envia o motivo
+                'end_reason' => 'resignation'
             ]);
         } catch (\Exception $e) {
             \Log::error("Erro no WebSocket (resign): " . $e->getMessage());
@@ -279,9 +315,6 @@ class GameController extends Controller
         return response()->json($validMoves);
     }
 
-    /**
-     * Função Auxiliar: Gera o tabuleiro inicial das Damas
-     */
     private function getInitialBoard()
     {
         return [
