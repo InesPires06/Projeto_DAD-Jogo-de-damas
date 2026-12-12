@@ -1,28 +1,27 @@
 import express from "express";
 import http from "http";
-import { server, serverStart } from "./server.js";
+import { serverStart } from "./server.js";
 
 const app = express();
 app.use(express.json());
+const httpServer = http.createServer(app);
 
-// ROTA QUE O LARAVEL VAI CHAMAR
 app.post("/broadcast-move", (req, res) => {
-  const { gameId, boardState, currentTurn, event } = req.body;
-  
+  const { gameId, boardState, currentTurn } = req.body;
+
   if (server.io) {
-    // Envia o tabuleiro novo para todos na sala
+    // Envia o novo tabuleiro para todos os que estão na sala (jogadores e espetadores)
     server.io.to(`game_${gameId}`).emit("move_made", {
       board_state: boardState,
       current_turn: currentTurn,
     });
   }
-  res.status(200).json({ message: "Broadcast enviado" });
+
+  res.status(200).json({ message: "Broadcast enviado com sucesso!" });
 });
 
-const httpServer = http.createServer(app);
 const PORT = process.env.PORT || 3000;
 
-// Inicia o Socket.io usando o mesmo servidor HTTP do Express
 serverStart(httpServer);
 
 httpServer.listen(PORT, () => {
