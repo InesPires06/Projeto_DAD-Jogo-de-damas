@@ -2,6 +2,7 @@
 justfile_teachers
 deployment_teachers
 
+node_modules
 
 api_old
 frontend_old
