@@ -83,7 +83,7 @@ class WalletController extends Controller
         // Registo na tabela coin_purchases
         CoinPurchase::create([
             'user_id' => $user->id,
-            'coin_transaction_id' => $transaction->id, 
+            'coin_transaction_id' => $transaction->id,
             'type' => 'deposit',
             'euros' => $euros,
             'payment_type' => $validated['type'],
@@ -179,5 +179,33 @@ class WalletController extends Controller
             'fee_retained' => $feeCoins,
             'new_balance' => $user->coins_balance
         ], 200);
+    }
+    public function transactions(Request $request)
+    {
+        $user = $request->user();
+
+        $transactions = \App\Models\CoinTransaction::with('type')
+            ->where('user_id', $user->id)
+            ->orderBy('transaction_datetime', 'desc')
+            ->get();
+
+        $purchases = \App\Models\CoinPurchase::where('user_id', $user->id)
+            ->get()->keyBy('coin_transaction_id');
+
+        $result = $transactions->map(function ($tx) use ($purchases) {
+            $p = $purchases[$tx->id] ?? null;
+            return [
+                'id' => $tx->id,
+                'datetime' => $tx->transaction_datetime,
+                'coins' => $tx->coins,
+                'type_name' => $tx->type->name ?? 'N/A',   // ← nome do tipo
+                'type_code' => $tx->type->type ?? null,    // ← C ou D
+                'euros' => $p->euros ?? null,
+                'method' => $p->payment_type ?? null,
+                'reference' => $p->payment_reference ?? null,
+            ];
+        });
+
+        return response()->json($result);
     }
 }
