@@ -9,6 +9,7 @@ use App\Services\GameFinisher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class GameController extends Controller
 {
@@ -327,5 +328,134 @@ class GameController extends Controller
             [0, 1, 0, 1, 0, 1, 0, 1],
             [1, 0, 1, 0, 1, 0, 1, 0]
         ];
+    }
+    
+    //empate
+    public function offerDraw(Request $request, $id)
+    {
+        $game = Game::findOrFail($id);
+        $user = $request->user();
+
+        if ($game->status !== 'Playing') {
+            return response()->json([
+                'error' => 'O jogo não está em curso.'
+            ], 400);
+        }
+
+        if (
+            $user->id !== $game->player1_user_id &&
+            $user->id !== $game->player2_user_id
+        ) {
+            return response()->json([
+                'error' => 'Não fazes parte deste jogo.'
+            ], 403);
+        }
+
+        if ($game->draw_offered_by !== null) {
+            return response()->json([
+                'error' => 'Já existe uma proposta de empate pendente.'
+            ], 400);
+        }
+
+        $game->draw_offered_by = $user->id;
+        $game->save();
+
+        try {
+            Http::post('http://localhost:3000/broadcast-move', [
+                'gameId' => $game->id,
+                'event' => 'draw_offered',
+                'draw_offered_by' => $user->id,
+            ]);
+        } catch (\Exception $e) {
+            \Log::error('Erro ao enviar proposta de empate: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'message' => 'Proposta de empate enviada com sucesso.'
+        ]);
+    }
+
+
+    //responder empate
+    public function respondDraw(Request $request, $id)
+    {
+        $request->validate([
+            'accept' => 'required|boolean',
+        ]);
+
+        $game = Game::findOrFail($id);
+        $user = $request->user();
+
+        if ($game->status !== 'Playing') {
+            return response()->json([
+                'error' => 'O jogo não está em curso.'
+            ], 400);
+        }
+
+        if (
+            $user->id !== $game->player1_user_id &&
+            $user->id !== $game->player2_user_id
+        ) {
+            return response()->json([
+                'error' => 'Não fazes parte deste jogo.'
+            ], 403);
+        }
+
+        if ($game->draw_offered_by === null) {
+            return response()->json([
+                'error' => 'Não existe nenhuma proposta de empate.'
+            ], 400);
+        }
+
+        // Impedir que quem ofereceu o empate responda à própria proposta
+        if ((int) $game->draw_offered_by === (int) $user->id) {
+            return response()->json([
+                'error' => 'Não podes responder à tua própria proposta de empate.'
+            ], 403);
+        }
+
+        // ACEITAR EMPATE
+        if ($request->boolean('accept')) {
+
+            $game = GameFinisher::finish(
+                $game,
+                null,
+                'agreement',
+                true
+            );
+
+            try {
+                Http::post('http://localhost:3000/broadcast-move', [
+                    'gameId' => $game->id,
+                    'event' => 'game_over',
+                    'winner_id' => null,
+                    'is_draw' => true,
+                    'end_reason' => 'agreement',
+                ]);
+            } catch (\Exception $e) {
+                \Log::error('Erro ao comunicar empate: ' . $e->getMessage());
+            }
+
+            return response()->json([
+                'message' => 'Empate aceite. O jogo terminou empatado.'
+            ]);
+        }
+
+        // RECUSAR EMPATE
+        $game->draw_offered_by = null;
+        $game->save();
+
+        try {
+            Http::post('http://localhost:3000/broadcast-move', [
+                'gameId' => $game->id,
+                'event' => 'draw_declined',
+            ]);
+        } catch (\Exception $e) {
+            \Log::error('Erro ao comunicar recusa de empate: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'message' => 'Proposta de empate recusada.'
+        ]);
     }
 }
