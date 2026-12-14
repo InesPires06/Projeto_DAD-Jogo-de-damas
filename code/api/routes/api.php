@@ -21,6 +21,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Wallet routes
     Route::post('/wallet/deposit', [WalletController::class, 'deposit']);
     Route::post('/wallet/withdraw', [WalletController::class, 'withdraw']);
+    Route::get('/wallet/transactions', [WalletController::class, 'transactions']);
 
     // Game routes
     Route::get('/games', [GameController::class, 'index']);
