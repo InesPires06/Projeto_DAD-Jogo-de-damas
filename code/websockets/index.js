@@ -4,16 +4,28 @@ import { server, serverStart } from "./server.js";
 
 const app = express();
 app.use(express.json());
+
 const httpServer = http.createServer(app);
 
 app.post("/broadcast-move", (req, res) => {
   const { gameId, ...data } = req.body;
 
   if (server.io) {
-    server.io.to(`game_${gameId}`).emit(data.event || "move_made", {
-      ...data,
-      game_id: String(gameId),
-    });
+
+    // Novo jogo criado: atualizar todos os Lobbies
+    if (data.event === "game_created") {
+      server.io.emit("game_created", {
+        game_id: String(gameId),
+      });
+    }
+
+    // Restantes eventos: enviar apenas aos jogadores da partida
+    else {
+      server.io.to(`game_${gameId}`).emit(data.event || "move_made", {
+        ...data,
+        game_id: String(gameId),
+      });
+    }
   }
 
   res.status(200).json({

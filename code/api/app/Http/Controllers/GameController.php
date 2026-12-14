@@ -71,6 +71,15 @@ class GameController extends Controller
             return $game;
         });
 
+        try {
+            Http::post('http://localhost:3000/broadcast-move', [
+                'gameId' => $game->id,
+                'event' => 'game_created',
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Erro ao anunciar novo jogo: ' . $e->getMessage());
+        }
+
         return response()->json([
             'message' => 'Jogo criado com sucesso',
             'game' => $game
