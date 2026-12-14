@@ -70,7 +70,7 @@ class WalletController extends Controller
         $euros = $validated['value'];
         $totalCoins = $euros * $coinsPerEuro;
 
-        $feeCoins = $totalCoins * ($feePercent / 100);
+        $feeCoins =  (int) round($totalCoins * ($feePercent / 100));
         $netCoins = $totalCoins - $feeCoins;
 
         $transaction = CoinTransaction::create([
@@ -136,7 +136,7 @@ class WalletController extends Controller
 
         $euros = $validated['value'];
         $totalCoins = $euros * $coinsPerEuro;
-        $feeCoins = $totalCoins * ($feePercent / 100);
+        $feeCoins =  (int) round($totalCoins * ($feePercent / 100));
 
         $totalToDeduct = $totalCoins + $feeCoins;
 

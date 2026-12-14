@@ -6,6 +6,7 @@ use App\Http\Controllers\RankingController;
 use App\Http\Controllers\WalletController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\AdminController;
 
 // Public routes
 Route::post('/login', [AuthController::class, 'login']);
@@ -17,6 +18,16 @@ Route::middleware('auth:sanctum')->group(function () {
         return $request->user();
     });
     Route::post('logout', [AuthController::class, 'logout']);
+
+    // Settings route
+    Route::get('/settings', function () {
+    return response()->json([
+        'coins_per_euro'       => (int) (\App\Models\Setting::where('key', 'coins_per_euro')->value('value') ?: 10),
+        'platform_fee_percent' => (float) (\App\Models\Setting::where('key', 'platform_fee_percent')->value('value') ?: 10),
+        'ranked_entry_fee'     => (int) (\App\Models\Setting::where('key', 'ranked_entry_fee')->value('value') ?: 5),
+        'welcome_bonus'        => (int) (\App\Models\Setting::where('key', 'welcome_bonus')->value('value') ?: 50),
+    ]);
+});
 
     // Wallet routes
     Route::post('/wallet/deposit', [WalletController::class, 'deposit']);
@@ -43,4 +54,16 @@ Route::middleware('auth:sanctum')->group(function () {
     // empate
     Route::post('/games/{id}/offer-draw', [GameController::class, 'offerDraw']);
     Route::post('/games/{id}/respond-draw', [GameController::class, 'respondDraw']);
+
+    // admin routes
+    Route::middleware('admin')->prefix('admin')->group(function () {
+        Route::get('/users', [AdminController::class, 'users']);
+        Route::post('/users/{id}/ban', [AdminController::class, 'ban']);
+        Route::post('/users/{id}/unban', [AdminController::class, 'unban']);
+        Route::get('/stats', [AdminController::class, 'stats']);
+        Route::get('/settings', [AdminController::class, 'getSettings']);
+        Route::put('/settings', [AdminController::class, 'updateSettings']);
+        Route::get('/transactions', [AdminController::class, 'transactions']);
+        Route::get('/audit-logs', [AdminController::class, 'auditLogs']);
+    });
 });

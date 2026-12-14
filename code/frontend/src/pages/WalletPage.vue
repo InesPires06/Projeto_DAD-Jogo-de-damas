@@ -25,11 +25,16 @@ const referenceHints = {
   VISA: "4321567812345678",
 };
 
+const settings = ref({
+  coins_per_euro: 10,
+  platform_fee_percent: 10,
+});
+
 const depositHint = computed(() => referenceHints[depositForm.value.type] || "");
 const withdrawHint = computed(() => referenceHints[withdrawForm.value.type] || "");
 
-const FEE = 10;
-const COINS_PER_EURO = 10;
+const FEE = computed(() => settings.value.platform_fee_percent);
+const COINS_PER_EURO = computed(() => settings.value.coins_per_euro);
 
 const parseValue = (raw) => {
   if (raw === "" || raw === null || raw === undefined) return 0;
@@ -44,22 +49,22 @@ const withdrawValue = computed(() => parseValue(withdrawForm.value.value));
 const depositPreview = computed(() => {
   const euros = depositValue.value;
   if (!euros) return { total: 0, fee: 0, net: 0 };
-  const total = euros * COINS_PER_EURO;
-  const fee = total * (FEE / 100);
+  const total = euros * COINS_PER_EURO.value;
+  const fee = Math.round(total * (FEE.value / 100));
   return { total, fee, net: total - fee };
 });
 
 const withdrawPreview = computed(() => {
   const euros = withdrawValue.value;
   if (!euros) return { total: 0, fee: 0, needed: 0 };
-  const total = euros * COINS_PER_EURO;
-  const fee = total * (FEE / 100);
+  const total = euros * COINS_PER_EURO.value;
+  const fee = Math.round(total * (FEE.value / 100));
   return { total, fee, needed: total + fee };
 });
 
 const balance = computed(() => authStore.user?.coins_balance ?? 0);
 const maxWithdrawEuros = computed(() =>
-  Math.floor(balance.value / (COINS_PER_EURO * (1 + FEE / 100)))
+  Math.floor(balance.value / (COINS_PER_EURO.value * (1 + FEE.value / 100)))
 );
 
 const canDeposit = computed(() => {
@@ -95,7 +100,6 @@ const extractError = (error) => {
   return "Erro ao contactar o servidor.";
 };
 
-// NOVO: ir buscar o histórico
 const fetchTransactions = async () => {
   loadingHistory.value = true;
   try {
@@ -108,7 +112,17 @@ const fetchTransactions = async () => {
   }
 };
 
+const fetchSettings = async () => {
+  try {
+    const res = await axios.get("http://localhost:8000/api/settings");
+    settings.value = res.data;
+  } catch (e) {
+    console.error("Erro a carregar settings:", e);
+  }
+};
+
 onMounted(() => {
+  fetchSettings();
   fetchTransactions();
 });
 
@@ -169,7 +183,7 @@ const submitWithdraw = async () => {
       <p class="text-4xl font-bold">
         {{ balance }} <span class="text-lg font-normal opacity-80">moedas</span>
       </p>
-      <p class="text-xs opacity-60 mt-1">10 moedas = 1€</p>
+      <p class="text-xs opacity-60 mt-1">{{ COINS_PER_EURO }} moedas = 1€</p>
     </div>
 
     <!-- Abas -->
@@ -219,7 +233,7 @@ const submitWithdraw = async () => {
     >
       <h2 class="font-bold text-slate-800">Fazer um depósito</h2>
       <p class="text-xs text-slate-500">
-        Deposita euros e recebe moedas. A plataforma retém 10% de taxa.
+        Deposita euros e recebe moedas. A plataforma retém {{FEE}}% de taxa.
       </p>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -284,7 +298,7 @@ const submitWithdraw = async () => {
           ><span class="font-mono">{{ depositPreview.total }} moedas</span>
         </div>
         <div class="flex justify-between text-slate-500">
-          <span>Taxa (10%):</span><span class="font-mono">-{{ depositPreview.fee }}</span>
+          <span>Taxa ({{FEE}}%):</span><span class="font-mono">-{{ depositPreview.fee }}</span>
         </div>
         <div class="flex justify-between font-bold border-t pt-1">
           <span>Vais receber:</span
@@ -312,7 +326,7 @@ const submitWithdraw = async () => {
     >
       <h2 class="font-bold text-slate-800">Fazer um levantamento</h2>
       <p class="text-xs text-slate-500">
-        Levanta euros da tua conta. É cobrada uma taxa adicional de 10%.
+        Levanta euros da tua conta. É cobrada uma taxa adicional de {{FEE}}%.
       </p>
 
       <div class="bg-slate-50 p-3 rounded-lg text-sm space-y-1">
@@ -376,7 +390,7 @@ const submitWithdraw = async () => {
           ><span class="font-mono">{{ withdrawPreview.total }} moedas</span>
         </div>
         <div class="flex justify-between text-slate-500">
-          <span>Taxa (10%):</span
+          <span>Taxa ({{FEE}}%):</span
           ><span class="font-mono">+{{ withdrawPreview.fee }}</span>
         </div>
         <div class="flex justify-between font-bold border-t pt-1">

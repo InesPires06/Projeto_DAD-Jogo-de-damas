@@ -8,7 +8,7 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
-    public function login(Request $request)
+        public function login(Request $request)
     {
         $request->validate([
             'email' => 'required|email',
@@ -22,6 +22,14 @@ class AuthController extends Controller
         }
 
         $user = Auth::user();
+
+        if ($user->blocked) {
+            Auth::logout();
+            return response()->json([
+                'message' => 'A tua conta foi banida. Contacta a administração.',
+            ], 403);
+        }
+
         $token = $user->createToken('auth-token')->plainTextToken;
 
         return response()->json([
