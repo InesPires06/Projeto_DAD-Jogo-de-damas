@@ -33,25 +33,36 @@ export const useAuthStore = defineStore('auth', () => {
   async function login(credentials) {
     // Usar o axios global
     const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/login`, credentials)
-    
+
     token.value = response.data.token
     user.value = response.data.user
-    
+
     // Guardar no localStorage
     localStorage.setItem('auth_token', token.value)
     localStorage.setItem('auth_user', JSON.stringify(user.value))
-    
+
     // Configurar o axios global
     axios.defaults.headers.common.Authorization = `Bearer ${token.value}`
-    
+
     socketStore.login(user.value)
     return response
+  }
+
+  async function register(data) {
+    const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/register`, data);
+    token.value = response.data.token;
+    user.value = response.data.user;
+    localStorage.setItem("auth_token", token.value);
+    localStorage.setItem("auth_user", JSON.stringify(user.value));
+    axios.defaults.headers.common.Authorization = `Bearer ${token.value}`;
+    socketStore.login(user.value);
+    return response;
   }
 
   async function logout() {
     try {
       await axios.post(`${import.meta.env.VITE_API_URL}/api/logout`)
-    } catch (e) {}
+    } catch (e) { }
     clearSession()
     socketStore.logout()
   }
@@ -70,6 +81,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAdmin,
     displayName,
     login,
+    register,
     logout,
     fetchUser,
   }

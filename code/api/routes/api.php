@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\RankingController;
 use App\Http\Controllers\WalletController;
+use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AdminController;
@@ -11,6 +12,8 @@ use App\Http\Controllers\AdminController;
 // Public routes
 Route::post('/login', [AuthController::class, 'login']);
 Route::get('/ranking', [RankingController::class, 'index']);
+// Registration route
+Route::post('/register', [AuthController::class, 'register']);
 
 // Protected routes
 Route::middleware('auth:sanctum')->group(function () {
@@ -21,13 +24,13 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Settings route
     Route::get('/settings', function () {
-    return response()->json([
-        'coins_per_euro'       => (int) (\App\Models\Setting::where('key', 'coins_per_euro')->value('value') ?: 10),
-        'platform_fee_percent' => (float) (\App\Models\Setting::where('key', 'platform_fee_percent')->value('value') ?: 10),
-        'ranked_entry_fee'     => (int) (\App\Models\Setting::where('key', 'ranked_entry_fee')->value('value') ?: 5),
-        'welcome_bonus'        => (int) (\App\Models\Setting::where('key', 'welcome_bonus')->value('value') ?: 50),
-    ]);
-});
+        return response()->json([
+            'coins_per_euro' => (int) (Setting::where('key', 'coins_per_euro')->value('value') ?: 10),
+            'platform_fee_percent' => (float) (Setting::where('key', 'platform_fee_percent')->value('value') ?: 10),
+            'ranked_entry_fee' => (int) (Setting::where('key', 'ranked_entry_fee')->value('value') ?: 5),
+            'welcome_bonus' => (int) (Setting::where('key', 'welcome_bonus')->value('value') ?: 50),
+        ]);
+    });
 
     // Wallet routes
     Route::post('/wallet/deposit', [WalletController::class, 'deposit']);
