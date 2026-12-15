@@ -1,38 +1,129 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 
-// Dados simulados do perfil do jogador
-const user = ref({
-  name: 'Maria Silva',
-  username: 'mariasilva_pt',
-  email: 'maria.silva@exemplo.pt',
-  rating: 1250,
-  joinedDate: 'Novembro 2026',
-  stats: {
-    played: 24,
-    wins: 16,
-    losses: 6,
-    draws: 2
+const authStore = useAuthStore()
+
+const formatJoinedDate = (dateString) => {
+  if (!dateString) return '—'
+  const parsed = new Date(dateString)
+  if (Number.isNaN(parsed.getTime())) return String(dateString)
+  return parsed.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
+}
+
+// Histórico de partidas recentes 
+const matchHistory = ref([
+  { id: 104, opponent: 'ESTATICO', result: 'Vitória', type: 'Competitivo', date: '03 Dez 2026', duration: '12m' },
+  { id: 98, opponent: 'ESTATICO', result: 'Derrota', type: 'Competitivo', date: '01 Dez 2026', duration: '18m' },
+  { id: 85, opponent: 'ESTATICO', result: 'Vitória', type: 'Casual', date: '28 Nov 2026', duration: '08m' },
+  { id: 72, opponent: 'ESTATICO', result: 'Empate', type: 'Competitivo', date: '25 Nov 2026', duration: '25m' }
+])
+
+const computedHistoryStats = computed(() => {
+  let wins = 0
+  let losses = 0
+  let draws = 0
+
+  for (const match of matchHistory.value) {
+    if (match.result === 'Vitória') wins++
+    else if (match.result === 'Derrota') losses++
+    else if (match.result === 'Empate') draws++
+  }
+
+  return {
+    played: matchHistory.value.length,
+    wins,
+    losses,
+    draws,
   }
 })
 
-// Histórico de partidas recentes
-const matchHistory = ref([
-  { id: 104, opponent: 'João Santos', result: 'Vitória', type: 'Competitivo', date: '03 Dez 2026', duration: '12m' },
-  { id: 98, opponent: 'Rui Oliveira', result: 'Derrota', type: 'Competitivo', date: '01 Dez 2026', duration: '18m' },
-  { id: 85, opponent: 'Ana Costa', result: 'Vitória', type: 'Casual', date: '28 Nov 2026', duration: '08m' },
-  { id: 72, opponent: 'Pedro Alves', result: 'Empate', type: 'Competitivo', date: '25 Nov 2026', duration: '25m' }
-])
+const mapUserToProfile = (rawUser = {}) => {
+  const stats = rawUser.stats || {}
+  const hasApiStats =
+    stats.played !== undefined ||
+    rawUser.games_played !== undefined ||
+    stats.wins !== undefined ||
+    rawUser.games_won !== undefined
+
+  return {
+    name: rawUser.name || '',
+    username: rawUser.nickname || rawUser.username || '',
+    email: rawUser.email || '',
+    rating: rawUser.rank_points ?? rawUser.rating ?? 1000,
+    joinedDate: formatJoinedDate(rawUser.created_at || rawUser.joinedDate),
+    stats: hasApiStats
+      ? {
+          played: stats.played ?? rawUser.games_played ?? 0,
+          wins: stats.wins ?? rawUser.games_won ?? 0,
+          losses: stats.losses ?? rawUser.games_lost ?? 0,
+          draws: stats.draws ?? rawUser.games_drawn ?? 0,
+        }
+      : { ...computedHistoryStats.value },
+  }
+}
+
+// Dados do perfil do jogador (ligados ao authStore / API)
+const user = ref(mapUserToProfile(authStore.user || {}))
 
 const isEditing = ref(false)
-const editForm = ref({ ...user.value })
+const editForm = ref({
+  name: user.value.name,
+  email: user.value.email,
+})
+
+const startEditing = () => {
+  editForm.value = {
+    name: user.value.name,
+    email: user.value.email,
+  }
+  isEditing.value = true
+}
+
+const cancelEditing = () => {
+  editForm.value = {
+    name: user.value.name,
+    email: user.value.email,
+  }
+  isEditing.value = false
+}
 
 const saveProfile = () => {
   user.value.name = editForm.value.name
   user.value.email = editForm.value.email
+
+  if (authStore.user) {
+    authStore.user = {
+      ...authStore.user,
+      name: editForm.value.name,
+      email: editForm.value.email,
+    }
+    localStorage.setItem('auth_user', JSON.stringify(authStore.user))
+  }
+
   isEditing.value = false
   alert('Perfil atualizado com sucesso!')
 }
+
+watch(
+  () => authStore.user,
+  (newUser) => {
+    if (newUser) {
+      user.value = mapUserToProfile(newUser)
+    }
+  },
+  { immediate: true }
+)
+
+onMounted(async () => {
+  if (authStore.token) {
+    try {
+      await authStore.fetchUser()
+    } catch (e) {
+      // Mantém os dados em cache se a chamada falhar
+    }
+  }
+})
 </script>
 
 <template>
@@ -48,7 +139,7 @@ const saveProfile = () => {
       </div>
 
       <button 
-        @click="isEditing = !isEditing"
+        @click="isEditing ? cancelEditing() : startEditing()"
         class="self-start sm:self-auto px-4 py-2 bg-white border border-amber-300 hover:bg-amber-50 text-amber-950 font-semibold text-xs rounded-xl shadow-sm transition-all"
       >
         {{ isEditing ? 'Cancelar Edição' : '✏️ Editar Perfil' }}
@@ -63,7 +154,7 @@ const saveProfile = () => {
         <div class="space-y-3 text-center sm:text-left">
           <!-- Avatar Estilizado -->
           <div class="w-16 h-16 rounded-2xl bg-amber-800 text-amber-100 flex items-center justify-center font-serif text-2xl font-bold shadow-md mx-auto sm:mx-0">
-            {{ user.name.charAt(0) }}
+            {{ (user.name || '?').charAt(0) }}
           </div>
           <div>
             <h2 class="text-xl font-serif font-bold text-amber-950">{{ user.name }}</h2>
@@ -114,12 +205,12 @@ const saveProfile = () => {
         <div class="pt-2 space-y-1">
           <div class="flex justify-between text-xs text-stone-600 font-medium">
             <span>Taxa de Vitória</span>
-            <span>{{ Math.round((user.stats.wins / user.stats.played) * 100) }}%</span>
+            <span>{{ user.stats.played > 0 ? Math.round((user.stats.wins / user.stats.played) * 100) : 0 }}%</span>
           </div>
           <div class="w-full h-2.5 bg-stone-100 rounded-full overflow-hidden border border-stone-200">
             <div 
               class="h-full bg-emerald-600 rounded-full" 
-              :style="{ width: `${(user.stats.wins / user.stats.played) * 100}%` }"
+              :style="{ width: `${user.stats.played > 0 ? (user.stats.wins / user.stats.played) * 100 : 0}%` }"
             ></div>
           </div>
         </div>
@@ -149,6 +240,13 @@ const saveProfile = () => {
           />
         </div>
         <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+          <button 
+            type="button"
+            @click="cancelEditing"
+            class="px-4 py-2 bg-white border border-stone-300 hover:bg-stone-50 text-stone-700 font-semibold text-xs rounded-xl"
+          >
+            Cancelar
+          </button>
           <button 
             type="submit" 
             class="px-5 py-2 bg-amber-800 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-sm"
