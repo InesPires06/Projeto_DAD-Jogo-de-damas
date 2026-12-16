@@ -15,6 +15,11 @@ Route::get('/ranking', [RankingController::class, 'index']);
 // Registration route
 Route::post('/register', [AuthController::class, 'register']);
 
+// listar e criar jogos
+Route::get('/games', [GameController::class, 'index']);
+Route::get('/games/{id}', [GameController::class, 'show']);
+Route::post('/guest', [AuthController::class, 'guest']);
+
 // Protected routes
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/users/me', function (Request $request) {
@@ -38,10 +43,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/wallet/transactions', [WalletController::class, 'transactions']);
 
     // Game routes
-    // listar e criar jogos
-    Route::get('/games', [GameController::class, 'index']);
     Route::post('/games', [GameController::class, 'store']);
-    Route::get('/games/{id}', [GameController::class, 'show']);
 
     // entrar e cancelar
     Route::post('/games/{id}/join', [GameController::class, 'join']);
@@ -69,4 +71,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/transactions', [AdminController::class, 'transactions']);
         Route::get('/audit-logs', [AdminController::class, 'auditLogs']);
     });
+
+    //time limit route
+    Route::post('/games/{id}/check-timeout', [GameController::class, 'checkTimeout']);
 });

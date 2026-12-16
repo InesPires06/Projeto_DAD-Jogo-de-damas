@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -12,17 +11,16 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password', 'nickname', 'type', 'blocked', 'photo_avatar_filename', 'coins_balance', 'rank_points'])]
+#[Fillable([
+    'name', 'email', 'password', 'nickname', 'type',
+    'blocked', 'photo_avatar_filename', 'coins_balance',
+    'rank_points', 'is_guest',
+])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
-    /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, HasApiTokens, SoftDeletes;
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
+
     protected function casts(): array
     {
         return [
@@ -31,6 +29,7 @@ class User extends Authenticatable
             'blocked' => 'boolean',
             'coins_balance' => 'integer',
             'rank_points' => 'integer',
+            'is_guest' => 'boolean',
         ];
     }
 

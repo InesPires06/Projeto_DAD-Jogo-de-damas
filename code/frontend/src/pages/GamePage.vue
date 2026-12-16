@@ -13,8 +13,8 @@ const authStore = useAuthStore();
 const gameId = route.params.id;
 const socket = io("http://localhost:3000");
 
-const playerWhite = ref({ name: "...", rating: 0, captured: 0, time: "05:00" });
-const playerBlack = ref({ name: "...", rating: 0, captured: 0, time: "05:00" });
+const playerWhite = ref({ name: "...", rating: 0, captured: 0 });
+const playerBlack = ref({ name: "...", rating: 0, captured: 0 });
 
 const currentTurn = ref("white");
 const isSpectator = ref(true);
@@ -32,6 +32,10 @@ const drawOffered = ref(false);
 const drawOfferReceived = ref(false);
 const drawMessage = ref("");
 
+const timeLeftP1 = ref(600);
+const timeLeftP2 = ref(600);
+let timerInterval = null;
+
 const showError = (msg) => {
   errorMessage.value = msg;
   setTimeout(() => {
@@ -39,12 +43,70 @@ const showError = (msg) => {
   }, 3000);
 };
 
-// Carregar jogo
+const formatTime = (sec) => {
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60).toString().padStart(2, "0");
+  const s = (total % 60).toString().padStart(2, "0");
+  return `${m}:${s}`;
+};
+
+const checkTimeout = async () => {
+  try {
+    const res = await axios.post(
+      `http://localhost:8000/api/games/${gameId}/check-timeout`
+    );
+    if (res.data.status === "Ended") {
+      if (res.data.winner_id == authStore.user?.id) {
+        gameWinner.value = "🎉 Ganhaste! O adversário esgotou o tempo.";
+      } else {
+        gameWinner.value = "😢 Esgotaste o tempo. O adversário ganhou.";
+      }
+      gameStatus.value = "Ended";
+    }
+  } catch (e) {
+    console.error("Erro no check-timeout:", e);
+  }
+};
+
+const startCountdown = (lastMoveAt) => {
+  if (timerInterval) clearInterval(timerInterval);
+
+  // FIX: se não há last_move_at, o timer não arranca (ainda não houve jogada)
+  if (!lastMoveAt) {
+    return;
+  }
+
+  const lastMove = new Date(lastMoveAt).getTime();
+  const elapsed = Math.max(0, Math.floor((Date.now() - lastMove) / 1000));
+
+  if (currentTurn.value === "white") {
+    timeLeftP1.value = Math.max(0, Math.floor(timeLeftP1.value - elapsed));
+    if (timeLeftP1.value <= 0) return checkTimeout();
+  } else {
+    timeLeftP2.value = Math.max(0, Math.floor(timeLeftP2.value - elapsed));
+    if (timeLeftP2.value <= 0) return checkTimeout();
+  }
+
+  timerInterval = setInterval(() => {
+    if (currentTurn.value === "white") {
+      timeLeftP1.value = Math.max(0, timeLeftP1.value - 1);
+      if (timeLeftP1.value <= 0) {
+        clearInterval(timerInterval);
+        checkTimeout();
+      }
+    } else {
+      timeLeftP2.value = Math.max(0, timeLeftP2.value - 1);
+      if (timeLeftP2.value <= 0) {
+        clearInterval(timerInterval);
+        checkTimeout();
+      }
+    }
+  }, 1000);
+};
+
 const fetchGame = async () => {
   try {
-    const response = await axios.get(
-      `http://localhost:8000/api/games/${gameId}`
-    );
+    const response = await axios.get(`http://localhost:8000/api/games/${gameId}`);
 
     const game = response.data;
     gameStatus.value = game.status;
@@ -59,6 +121,10 @@ const fetchGame = async () => {
 
     currentTurn.value = game.current_turn === 1 ? "white" : "black";
     boardState.value = game.board_state;
+
+    timeLeftP1.value = Math.floor(game.time_left_p1 ?? 600);
+    timeLeftP2.value = Math.floor(game.time_left_p2 ?? 600);
+    startCountdown(game.last_move_at); // null → não arranca timer
 
     const myId = authStore.user?.id;
 
@@ -85,14 +151,12 @@ const fetchGame = async () => {
   }
 };
 
-// Jogadas possíveis
 const fetchValidMoves = async (row, col) => {
   try {
     const response = await axios.post(
       `http://localhost:8000/api/games/${gameId}/valid-moves`,
       { from_row: row, from_col: col }
     );
-
     validMoves.value = response.data;
   } catch (error) {
     validMoves.value = [];
@@ -101,7 +165,6 @@ const fetchValidMoves = async (row, col) => {
 
 const onPieceSelected = (pos) => {
   if (isSpectator.value) return;
-
   if (pos.row === null) {
     validMoves.value = [];
   } else {
@@ -109,22 +172,17 @@ const onPieceSelected = (pos) => {
   }
 };
 
-// Movimento
 const handleMove = async (from, to) => {
   if (isSpectator.value) return;
-
   validMoves.value = [];
 
   try {
-    const response = await axios.post(
-      `http://localhost:8000/api/games/${gameId}/move`,
-      {
-        from_row: from.row,
-        from_col: from.col,
-        to_row: to.row,
-        to_col: to.col,
-      }
-    );
+    const response = await axios.post(`http://localhost:8000/api/games/${gameId}/move`, {
+      from_row: from.row,
+      from_col: from.col,
+      to_row: to.row,
+      to_col: to.col,
+    });
 
     boardState.value = response.data.board_state;
     currentTurn.value = response.data.current_turn === 1 ? "white" : "black";
@@ -133,13 +191,9 @@ const handleMove = async (from, to) => {
   }
 };
 
-// Oferecer empate
 const offerDraw = async () => {
   try {
-    await axios.post(
-      `http://localhost:8000/api/games/${gameId}/offer-draw`
-    );
-
+    await axios.post(`http://localhost:8000/api/games/${gameId}/offer-draw`);
     drawOffered.value = true;
     drawMessage.value = "Proposta de empate enviada ao adversário.";
   } catch (error) {
@@ -147,14 +201,9 @@ const offerDraw = async () => {
   }
 };
 
-// Responder ao empate
 const respondDraw = async (accept) => {
   try {
-    await axios.post(
-      `http://localhost:8000/api/games/${gameId}/respond-draw`,
-      { accept }
-    );
-
+    await axios.post(`http://localhost:8000/api/games/${gameId}/respond-draw`, { accept });
     drawOfferReceived.value = false;
 
     if (accept) {
@@ -169,26 +218,31 @@ const respondDraw = async (accept) => {
   }
 };
 
-// Eventos Socket.IO
 onMounted(() => {
   fetchGame();
-
   socket.emit("join_game", gameId);
 
   socket.on("move_made", (data) => {
     boardState.value = data.board_state;
     currentTurn.value = data.current_turn === 1 ? "white" : "black";
     validMoves.value = [];
+
+    if (data.time_left_p1 !== undefined) timeLeftP1.value = Math.floor(data.time_left_p1);
+    if (data.time_left_p2 !== undefined) timeLeftP2.value = Math.floor(data.time_left_p2);
+    startCountdown(data.last_move_at);
   });
 
   socket.on("game_started", (data) => {
     playerBlack.value.name = data.player2_name;
     gameStatus.value = "Playing";
+
+    if (data.time_left_p1 !== undefined) timeLeftP1.value = Math.floor(data.time_left_p1);
+    if (data.time_left_p2 !== undefined) timeLeftP2.value = Math.floor(data.time_left_p2);
+    startCountdown(data.last_move_at); // null → ainda não arranca
   });
 
   socket.on("draw_offered", (data) => {
     if (String(data.game_id) !== String(gameId)) return;
-
     drawOfferReceived.value = true;
     drawOffered.value = false;
     drawMessage.value = "O adversário propôs um empate!";
@@ -196,7 +250,6 @@ onMounted(() => {
 
   socket.on("draw_declined", (data) => {
     if (String(data.game_id) !== String(gameId)) return;
-
     drawOffered.value = false;
     drawOfferReceived.value = false;
     drawMessage.value = "O adversário recusou o empate.";
@@ -206,6 +259,7 @@ onMounted(() => {
     gameStatus.value = "Ended";
     drawOffered.value = false;
     drawOfferReceived.value = false;
+    if (timerInterval) clearInterval(timerInterval);
 
     if (data.is_draw) {
       gameWinner.value = "🤝 A partida terminou empatada!";
@@ -213,11 +267,12 @@ onMounted(() => {
     }
 
     let reasonText = "";
-
     if (data.end_reason === "blocked") {
       reasonText = " (O adversário ficou bloqueado!)";
     } else if (data.end_reason === "no_pieces") {
       reasonText = " (O adversário ficou sem peças!)";
+    } else if (data.end_reason === "timeout") {
+      reasonText = " (Tempo esgotado!)";
     }
 
     if (data.winner_id == authStore.user?.id) {
@@ -229,6 +284,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (timerInterval) clearInterval(timerInterval);
   socket.off("move_made");
   socket.off("game_started");
   socket.off("draw_offered");
@@ -237,23 +293,16 @@ onUnmounted(() => {
   socket.disconnect();
 });
 
-// Desistir
 const confirmResign = async () => {
   try {
     if (gameStatus.value === "Pending") {
-      await axios.delete(
-        `http://localhost:8000/api/games/${gameId}`
-      );
-
+      await axios.delete(`http://localhost:8000/api/games/${gameId}`);
       showResignModal.value = false;
       router.push("/lobby");
       return;
     }
 
-    await axios.post(
-      `http://localhost:8000/api/games/${gameId}/resign`
-    );
-
+    await axios.post(`http://localhost:8000/api/games/${gameId}/resign`);
     showResignModal.value = false;
     gameStatus.value = "Ended";
     gameWinner.value = "Desististe. O adversário ganhou o jogo.";
@@ -266,129 +315,73 @@ const confirmResign = async () => {
 
 <template>
   <div class="max-w-5xl mx-auto space-y-6">
-
-    <!-- Aviso de erro -->
-    <div
-      v-if="errorMessage"
-      class="bg-rose-100 border border-rose-400 text-rose-700 px-4 py-3 rounded-xl shadow-sm"
-    >
+    <div v-if="errorMessage" class="bg-rose-100 border border-rose-400 text-rose-700 px-4 py-3 rounded-xl shadow-sm">
       <strong class="font-bold">Ops!</strong> {{ errorMessage }}
     </div>
 
-    <!-- Resultado -->
-    <div
-      v-if="gameWinner"
-      class="bg-amber-500 text-white font-bold p-6 rounded-xl text-center text-xl shadow-lg"
-    >
+    <div v-if="gameWinner" class="bg-amber-500 text-white font-bold p-6 rounded-xl text-center text-xl shadow-lg">
       <p>{{ gameWinner }}</p>
-
-      <RouterLink
-        to="/lobby"
-        class="inline-block mt-4 px-6 py-2 bg-white text-amber-700 rounded-lg"
-      >
+      <RouterLink to="/lobby" class="inline-block mt-4 px-6 py-2 bg-white text-amber-700 rounded-lg">
         Voltar ao Lobby
       </RouterLink>
     </div>
 
-    <!-- Mensagem de empate -->
-    <div
-      v-if="drawMessage"
-      class="bg-blue-100 border border-blue-300 text-blue-800 px-4 py-3 rounded-xl text-center"
-    >
+    <div v-if="drawMessage" class="bg-blue-100 border border-blue-300 text-blue-800 px-4 py-3 rounded-xl text-center">
       {{ drawMessage }}
     </div>
 
-    <!-- Proposta recebida -->
     <div
       v-if="drawOfferReceived && !drawOffered && !isSpectator && gameStatus === 'Playing'"
       class="bg-amber-100 border border-amber-300 p-5 rounded-xl text-center space-y-3"
     >
       <h3 class="font-bold text-lg">🤝 Proposta de empate!</h3>
-
-      <p class="text-sm text-slate-700">
-        O teu adversário propôs terminar a partida em empate.
-      </p>
-
+      <p class="text-sm text-slate-700">O teu adversário propôs terminar a partida em empate.</p>
       <div class="flex justify-center gap-3">
-        <button
-          @click="respondDraw(true)"
-          class="px-5 py-2 bg-emerald-600 text-white rounded-lg"
-        >
-          Aceitar
-        </button>
-
-        <button
-          @click="respondDraw(false)"
-          class="px-5 py-2 bg-rose-600 text-white rounded-lg"
-        >
-          Recusar
-        </button>
+        <button @click="respondDraw(true)" class="px-5 py-2 bg-emerald-600 text-white rounded-lg">Aceitar</button>
+        <button @click="respondDraw(false)" class="px-5 py-2 bg-rose-600 text-white rounded-lg">Recusar</button>
       </div>
     </div>
-        <!-- Cabeçalho -->
+
     <div class="flex flex-wrap items-center justify-between gap-4 bg-white p-4 rounded-xl border shadow-sm">
-
       <div class="flex items-center space-x-3">
-        <span class="px-3 py-1 bg-amber-100 text-amber-900 font-bold rounded-lg text-sm">
-          Partida #{{ gameId }}
-        </span>
-
+        <span class="px-3 py-1 bg-amber-100 text-amber-900 font-bold rounded-lg text-sm">Partida #{{ gameId }}</span>
         <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
           {{ isSpectator ? "A assistir" : "Em Direto" }}
         </span>
       </div>
-
       <div class="flex items-center space-x-2 px-4 py-1.5 rounded-full border bg-slate-50">
         <span class="text-xs font-medium text-slate-500">Turno Atual:</span>
-
         <span
           class="text-xs font-bold px-2 py-0.5 rounded uppercase"
-          :class="currentTurn === 'white'
-            ? 'bg-slate-200 text-slate-800'
-            : 'bg-slate-900 text-white'"
+          :class="currentTurn === 'white' ? 'bg-slate-200 text-slate-800' : 'bg-slate-900 text-white'"
         >
           {{ currentTurn === "white" ? "Peças Brancas" : "Peças Pretas" }}
         </span>
       </div>
-
-      <RouterLink to="/lobby" class="text-xs font-medium text-slate-600">
-        ← Voltar ao Lobby
-      </RouterLink>
+      <RouterLink to="/lobby" class="text-xs font-medium text-slate-600">← Voltar ao Lobby</RouterLink>
     </div>
 
-    <!-- Área principal -->
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-
-      <!-- Adversário -->
       <div class="lg:col-span-1 bg-white p-4 rounded-xl border shadow-sm space-y-4">
-
         <div class="flex items-center space-x-3">
           <div class="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold">
             {{ myRole === "white" ? "P" : "B" }}
           </div>
-
           <div>
             <h3 class="font-bold text-sm text-slate-800">
               {{ myRole === "white" ? playerBlack.name : playerWhite.name }}
             </h3>
-
-            <p class="text-xs text-slate-400">
-              Rating:
-              {{ myRole === "white" ? playerBlack.rating : playerWhite.rating }} pts
-            </p>
+            <p class="text-xs text-slate-400">Rating: {{ myRole === "white" ? playerBlack.rating : playerWhite.rating }} pts</p>
           </div>
         </div>
-
         <div class="flex items-center justify-between text-xs pt-2 border-t text-slate-600">
           <span>Tempo Restante:</span>
-
           <span class="font-mono font-bold bg-slate-100 px-2 py-1 rounded">
-            {{ myRole === "white" ? playerBlack.time : playerWhite.time }}
+            {{ myRole === "white" ? formatTime(timeLeftP2) : formatTime(timeLeftP1) }}
           </span>
         </div>
       </div>
 
-      <!-- Tabuleiro -->
       <div class="lg:col-span-2 flex justify-center">
         <GameBoard
           :board="boardState"
@@ -402,38 +395,26 @@ const confirmResign = async () => {
         />
       </div>
 
-      <!-- O teu cartão e botões -->
       <div class="lg:col-span-1 bg-white p-4 rounded-xl border shadow-sm space-y-4">
-
         <div class="flex items-center space-x-3">
           <div class="w-10 h-10 rounded-full bg-slate-100 border-2 border-slate-300 text-slate-800 flex items-center justify-center font-bold">
             {{ myRole === "white" ? "B" : "P" }}
           </div>
-
           <div>
             <h3 class="font-bold text-sm text-slate-800">
               {{ myRole === "white" ? playerWhite.name : playerBlack.name }}
             </h3>
-
-            <p class="text-xs text-slate-400">
-              Rating:
-              {{ myRole === "white" ? playerWhite.rating : playerBlack.rating }} pts
-            </p>
+            <p class="text-xs text-slate-400">Rating: {{ myRole === "white" ? playerWhite.rating : playerBlack.rating }} pts</p>
           </div>
         </div>
-
         <div class="flex items-center justify-between text-xs pt-2 border-t text-slate-600">
           <span>Tempo Restante:</span>
-
           <span class="font-mono font-bold bg-slate-100 px-2 py-1 rounded">
-            {{ myRole === "white" ? playerWhite.time : playerBlack.time }}
+            {{ myRole === "white" ? formatTime(timeLeftP1) : formatTime(timeLeftP2) }}
           </span>
         </div>
 
-        <div
-          v-if="!isSpectator && gameStatus !== 'Ended'"
-          class="pt-4 border-t space-y-2"
-        >
+        <div v-if="!isSpectator && gameStatus !== 'Ended'" class="pt-4 border-t space-y-2">
           <button
             v-if="gameStatus === 'Playing' && !drawOffered && !drawOfferReceived"
             @click="offerDraw"
@@ -441,11 +422,7 @@ const confirmResign = async () => {
           >
             Oferecer Empate
           </button>
-
-          <p v-if="drawOffered" class="text-xs text-center text-amber-700">
-            Proposta de empate enviada ao adversário.
-          </p>
-
+          <p v-if="drawOffered" class="text-xs text-center text-amber-700">Proposta de empate enviada ao adversário.</p>
           <button
             @click="showResignModal = true"
             class="w-full py-1.5 text-xs font-semibold rounded bg-rose-50 hover:bg-rose-100 text-rose-700"
@@ -456,51 +433,30 @@ const confirmResign = async () => {
       </div>
     </div>
 
-    <!-- Informação do utilizador -->
     <p class="text-xs text-slate-500 text-center">
-      {{
-        isSpectator
-          ? "Estás a assistir a esta partida."
-          : "Estás a jogar como: " + currentPlayer
-      }}
+      {{ isSpectator ? "Estás a assistir a esta partida." : "Estás a jogar como: " + currentPlayer }}
     </p>
 
-    <!-- Modal de desistência -->
-    <div
-      v-if="showResignModal"
-      class="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
-    >
+    <div v-if="showResignModal" class="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
       <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center">
-
         <h3 class="text-lg font-bold text-slate-800">
           {{ gameStatus === "Pending" ? "Cancelar o jogo?" : "Desistir da partida?" }}
         </h3>
-
         <p v-if="gameStatus === 'Pending'" class="text-sm text-slate-500">
           O jogo é cancelado e a entrada (se for ranked) é devolvida.
         </p>
-
         <p v-else class="text-sm text-slate-500">
           Tens a certeza de que queres desistir? O teu adversário será declarado vencedor.
         </p>
-
         <div class="flex space-x-3 pt-4">
-          <button
-            @click="showResignModal = false"
-            class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl"
-          >
+          <button @click="showResignModal = false" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl">
             Cancelar
           </button>
-
-          <button
-            @click="confirmResign"
-            class="flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl"
-          >
+          <button @click="confirmResign" class="flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl">
             {{ gameStatus === "Pending" ? "Sim, cancelar" : "Sim, Desistir" }}
           </button>
         </div>
       </div>
     </div>
-
   </div>
 </template>

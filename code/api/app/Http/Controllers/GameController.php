@@ -15,7 +15,10 @@ class GameController extends Controller
 {
     public function index()
     {
-        $games = Game::with(['player1', 'player2'])
+        $games = Game::with([
+            'player1:id,name,rank_points',
+            'player2:id,name,rank_points',
+        ])
             ->whereIn('status', ['Pending', 'Playing'])
             ->orderBy('id', 'desc')
             ->get();
@@ -32,6 +35,13 @@ class GameController extends Controller
         $gameType = $request->input('game_type', 'casual');
         $stake = 0;
 
+        // NOVO: guests não podem ranked
+        if ($gameType === 'ranked' && $user->is_guest) {
+            return response()->json(['error' => 'Convidados não podem jogar partidas competitivas.'], 403);
+        }
+
+        $timeLimit = (int) (Setting::where('key', 'game_time_limit')->value('value') ?: 600);
+
         if ($gameType === 'ranked') {
             if ($isBot) {
                 return response()->json(['error' => 'Jogos contra o bot não podem ser rankeados.'], 422);
@@ -42,7 +52,7 @@ class GameController extends Controller
             }
         }
 
-        $game = DB::transaction(function () use ($user, $isBot, $gameType, $stake) {
+        $game = DB::transaction(function () use ($user, $isBot, $gameType, $stake, $timeLimit) {
             $game = Game::create([
                 'type' => '3',
                 'player1_user_id' => $user->id,
@@ -54,9 +64,10 @@ class GameController extends Controller
                 'is_bot' => $isBot,
                 'board_state' => $this->getInitialBoard(),
                 'current_turn' => 1,
-                'time_left_p1' => 600,
-                'time_left_p2' => 600,
+                'time_left_p1' => $timeLimit,
+                'time_left_p2' => $timeLimit,
                 'began_at' => now(),
+                'last_move_at' => null,
                 'moves' => [],
                 'total_time' => 0,
                 'player1_points' => 0,
@@ -88,7 +99,11 @@ class GameController extends Controller
 
     public function show($id)
     {
-        $game = Game::with(['player1', 'player2'])->findOrFail($id);
+        $game = Game::with([
+            'player1:id,name,rank_points',
+            'player2:id,name,rank_points',
+        ])->findOrFail($id);
+
         return response()->json($game, 200);
     }
 
@@ -96,6 +111,11 @@ class GameController extends Controller
     {
         $game = Game::findOrFail($id);
         $user = $request->user();
+
+        // NOVO: guests não podem ranked
+        if ($game->game_type === 'ranked' && $user->is_guest) {
+            return response()->json(['error' => 'Convidados não podem jogar partidas competitivas.'], 403);
+        }
 
         if ($game->status !== 'Pending' || $game->player2_user_id !== null) {
             return response()->json(['error' => 'Este jogo já está cheio.'], 400);
@@ -116,14 +136,18 @@ class GameController extends Controller
             $game->player2_user_id = $user->id;
             $game->status = 'Playing';
             $game->began_at = now();
+            // last_move_at fica null — timer arranca no 1º movimento
             $game->save();
         });
 
         try {
             Http::post('http://localhost:3000/broadcast-move', [
                 'gameId' => $game->id,
-                'boardState' => $game->board_state,
-                'currentTurn' => $game->current_turn,
+                'board_state' => $game->board_state,
+                'current_turn' => $game->current_turn,
+                'time_left_p1' => $game->time_left_p1,
+                'time_left_p2' => $game->time_left_p2,
+                'last_move_at' => $game->last_move_at?->toIso8601String(),
                 'event' => 'game_started',
                 'player2_name' => $user->name
             ]);
@@ -161,10 +185,35 @@ class GameController extends Controller
     public function move(Request $request, $id)
     {
         $game = Game::findOrFail($id);
+        $now = now();
+        $lastMoveAt = $game->last_move_at;
 
-        if ($game->status === 'Ended' || $game->status === 'finished') {
+        // 1. Status check
+        if ($game->status === 'Ended' || $game->status === 'finished' || $game->status === 'Interrupted') {
             return response()->json(['error' => 'Este jogo já terminou.'], 403);
         }
+
+        // 2. Timeout check (só se já houve movimento)
+        if ($lastMoveAt) {
+            $elapsed = abs((int) $now->diffInSeconds($lastMoveAt));
+
+            if ($game->current_turn === 1) {
+                $newTimeLeft = max(0, (int) $game->time_left_p1 - $elapsed);
+                $game->time_left_p1 = $newTimeLeft;
+                if ($newTimeLeft <= 0) {
+                    return $this->declareTimeoutWinner($game, $game->player2_user_id);
+                }
+            } else {
+                $newTimeLeft = max(0, (int) $game->time_left_p2 - $elapsed);
+                $game->time_left_p2 = $newTimeLeft;
+                if ($newTimeLeft <= 0) {
+                    return $this->declareTimeoutWinner($game, $game->player1_user_id);
+                }
+            }
+        }
+
+        // 3. Atualizar last_move_at
+        $game->last_move_at = $now;
 
         $request->validate([
             'from_row' => 'required|integer|min:0|max:7',
@@ -234,8 +283,8 @@ class GameController extends Controller
             try {
                 Http::post('http://localhost:3000/broadcast-move', [
                     'gameId' => $game->id,
-                    'boardState' => $game->board_state,
-                    'currentTurn' => $game->current_turn,
+                    'board_state' => $game->board_state,
+                    'current_turn' => $game->current_turn,
                     'event' => 'game_over',
                     'winner_id' => $game->winner_user_id,
                     'end_reason' => $game->end_reason
@@ -246,8 +295,11 @@ class GameController extends Controller
             try {
                 Http::post('http://localhost:3000/broadcast-move', [
                     'gameId' => $game->id,
-                    'boardState' => $game->board_state,
-                    'currentTurn' => $game->current_turn,
+                    'board_state' => $game->board_state,
+                    'current_turn' => $game->current_turn,
+                    'time_left_p1' => $game->time_left_p1,
+                    'time_left_p2' => $game->time_left_p2,
+                    'last_move_at' => $game->last_move_at?->toIso8601String(),
                     'event' => 'move_made'
                 ]);
             } catch (\Exception $e) {
@@ -280,8 +332,8 @@ class GameController extends Controller
         try {
             Http::post('http://localhost:3000/broadcast-move', [
                 'gameId' => $game->id,
-                'boardState' => $game->board_state,
-                'currentTurn' => $game->current_turn,
+                'board_state' => $game->board_state,
+                'current_turn' => $game->current_turn,
                 'event' => 'game_over',
                 'winner_id' => $game->winner_user_id,
                 'end_reason' => 'resignation'
@@ -338,32 +390,22 @@ class GameController extends Controller
             [1, 0, 1, 0, 1, 0, 1, 0]
         ];
     }
-    
-    //empate
+
     public function offerDraw(Request $request, $id)
     {
         $game = Game::findOrFail($id);
         $user = $request->user();
 
         if ($game->status !== 'Playing') {
-            return response()->json([
-                'error' => 'O jogo não está em curso.'
-            ], 400);
+            return response()->json(['error' => 'O jogo não está em curso.'], 400);
         }
 
-        if (
-            $user->id !== $game->player1_user_id &&
-            $user->id !== $game->player2_user_id
-        ) {
-            return response()->json([
-                'error' => 'Não fazes parte deste jogo.'
-            ], 403);
+        if ($user->id !== $game->player1_user_id && $user->id !== $game->player2_user_id) {
+            return response()->json(['error' => 'Não fazes parte deste jogo.'], 403);
         }
 
         if ($game->draw_offered_by !== null) {
-            return response()->json([
-                'error' => 'Já existe uma proposta de empate pendente.'
-            ], 400);
+            return response()->json(['error' => 'Já existe uma proposta de empate pendente.'], 400);
         }
 
         $game->draw_offered_by = $user->id;
@@ -379,59 +421,34 @@ class GameController extends Controller
             \Log::error('Erro ao enviar proposta de empate: ' . $e->getMessage());
         }
 
-        return response()->json([
-            'message' => 'Proposta de empate enviada com sucesso.'
-        ]);
+        return response()->json(['message' => 'Proposta de empate enviada com sucesso.']);
     }
 
-
-    //responder empate
     public function respondDraw(Request $request, $id)
     {
-        $request->validate([
-            'accept' => 'required|boolean',
-        ]);
+        $request->validate(['accept' => 'required|boolean']);
 
         $game = Game::findOrFail($id);
         $user = $request->user();
 
         if ($game->status !== 'Playing') {
-            return response()->json([
-                'error' => 'O jogo não está em curso.'
-            ], 400);
+            return response()->json(['error' => 'O jogo não está em curso.'], 400);
         }
 
-        if (
-            $user->id !== $game->player1_user_id &&
-            $user->id !== $game->player2_user_id
-        ) {
-            return response()->json([
-                'error' => 'Não fazes parte deste jogo.'
-            ], 403);
+        if ($user->id !== $game->player1_user_id && $user->id !== $game->player2_user_id) {
+            return response()->json(['error' => 'Não fazes parte deste jogo.'], 403);
         }
 
         if ($game->draw_offered_by === null) {
-            return response()->json([
-                'error' => 'Não existe nenhuma proposta de empate.'
-            ], 400);
+            return response()->json(['error' => 'Não existe nenhuma proposta de empate.'], 400);
         }
 
-        // Impedir que quem ofereceu o empate responda à própria proposta
         if ((int) $game->draw_offered_by === (int) $user->id) {
-            return response()->json([
-                'error' => 'Não podes responder à tua própria proposta de empate.'
-            ], 403);
+            return response()->json(['error' => 'Não podes responder à tua própria proposta de empate.'], 403);
         }
 
-        // ACEITAR EMPATE
         if ($request->boolean('accept')) {
-
-            $game = GameFinisher::finish(
-                $game,
-                null,
-                'agreement',
-                true
-            );
+            $game = GameFinisher::finish($game, null, 'agreement', true);
 
             try {
                 Http::post('http://localhost:3000/broadcast-move', [
@@ -445,12 +462,9 @@ class GameController extends Controller
                 \Log::error('Erro ao comunicar empate: ' . $e->getMessage());
             }
 
-            return response()->json([
-                'message' => 'Empate aceite. O jogo terminou empatado.'
-            ]);
+            return response()->json(['message' => 'Empate aceite. O jogo terminou empatado.']);
         }
 
-        // RECUSAR EMPATE
         $game->draw_offered_by = null;
         $game->save();
 
@@ -463,8 +477,75 @@ class GameController extends Controller
             \Log::error('Erro ao comunicar recusa de empate: ' . $e->getMessage());
         }
 
+        return response()->json(['message' => 'Proposta de empate recusada.']);
+    }
+
+    private function declareTimeoutWinner($game, $winnerId)
+    {
+        $game->status = 'Ended';
+        $game->end_reason = 'timeout';
+        $game->winner_user_id = $winnerId;
+        $game->ended_at = now();
+        $game->save();
+
+        try {
+            Http::post('http://localhost:3000/broadcast-move', [
+                'gameId' => $game->id,
+                'board_state' => $game->board_state,
+                'current_turn' => $game->current_turn,
+                'event' => 'game_over',
+                'winner_id' => $winnerId,
+                'end_reason' => 'timeout',
+            ]);
+        } catch (\Exception $e) {
+        }
+
         return response()->json([
-            'message' => 'Proposta de empate recusada.'
+            'message' => 'Tempo esgotado.',
+            'winner_id' => $winnerId,
+        ], 200);
+    }
+
+    public function checkTimeout(Request $request, $id)
+    {
+        $game = Game::findOrFail($id);
+
+        if ($game->status !== 'Playing') {
+            return response()->json(['status' => $game->status]);
+        }
+
+        $now = now();
+        $lastMoveAt = $game->last_move_at;
+
+        if (!$lastMoveAt) {
+            return response()->json(['status' => 'Playing']);
+        }
+
+        $elapsed = abs((int) $now->diffInSeconds($lastMoveAt));
+        $currentPlayerTime = (int) ($game->current_turn === 1 ? $game->time_left_p1 : $game->time_left_p2);
+
+        if ($elapsed >= $currentPlayerTime) {
+            if ($game->current_turn === 1) {
+                $game->time_left_p1 = 0;
+                $winnerId = $game->player2_user_id;
+            } else {
+                $game->time_left_p2 = 0;
+                $winnerId = $game->player1_user_id;
+            }
+
+            $this->declareTimeoutWinner($game, $winnerId);
+
+            return response()->json([
+                'status' => 'Ended',
+                'end_reason' => 'timeout',
+                'winner_id' => $winnerId,
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'Playing',
+            'elapsed' => $elapsed,
+            'time_left' => $currentPlayerTime - $elapsed,
         ]);
     }
 }
