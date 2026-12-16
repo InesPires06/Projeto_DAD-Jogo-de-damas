@@ -11,8 +11,7 @@ use App\Models\CoinPurchase;
 use App\Models\AuditLog;
 
 class AdminController extends Controller
-{
-    //lista de utilizadores
+        {
     public function users(Request $request)
     {
         $query = User::query();
@@ -33,7 +32,6 @@ class AdminController extends Controller
         return response()->json($users, 200);
     }
 
-    //banir um utilizador
     public function ban(Request $request, $id)
     {
         $user = User::findOrFail($id);
@@ -44,6 +42,8 @@ class AdminController extends Controller
 
         $user->blocked = true;
         $user->save();
+
+        $user->tokens()->delete();
 
         AuditLog::create([
             'admin_id'    => $request->user()->id,
@@ -56,7 +56,6 @@ class AdminController extends Controller
         return response()->json(['message' => "Utilizador {$user->name} banido."], 200);
     }
 
-    //desbanir um utilizador
     public function unban(Request $request, $id)
     {
         $user = User::findOrFail($id);
@@ -74,7 +73,6 @@ class AdminController extends Controller
         return response()->json(['message' => "Utilizador {$user->name} desbanido."], 200);
     }
 
-    //estatísticas gerais
     public function stats()
     {
         $totalUsers     = User::count();
@@ -117,14 +115,20 @@ class AdminController extends Controller
         ], 200);
     }
 
-    //ler as configurações
     public function getSettings()
     {
-        $settings = Setting::all()->pluck('value', 'key');
+        $settings = Setting::all()->pluck('value', 'key')->toArray();
+
+        // defaults para settings que podem ainda não existir na BD
+        $settings['coins_per_euro']       = $settings['coins_per_euro']       ?? '10';
+        $settings['platform_fee_percent'] = $settings['platform_fee_percent'] ?? '10';
+        $settings['ranked_entry_fee']     = $settings['ranked_entry_fee']     ?? '5';
+        $settings['welcome_bonus']        = $settings['welcome_bonus']        ?? '50';
+        $settings['game_time_limit']      = $settings['game_time_limit']      ?? '600';
+
         return response()->json($settings, 200);
     }
 
-    //atualizar as configurações
     public function updateSettings(Request $request)
     {
         $allowed = [
@@ -132,6 +136,7 @@ class AdminController extends Controller
             'coins_per_euro',
             'ranked_entry_fee',
             'welcome_bonus',
+            'game_time_limit',
         ];
 
         $changes = [];
@@ -159,7 +164,6 @@ class AdminController extends Controller
         ], 200);
     }
 
-    //auditoria financeira (todas as transações)
     public function transactions(Request $request)
     {
         $transactions = CoinTransaction::with(['type', 'user:id,name,email'])
@@ -187,7 +191,6 @@ class AdminController extends Controller
         return response()->json($result, 200);
     }
 
-    //auditoria de ações administrativas (logs)
     public function auditLogs()
     {
         $logs = AuditLog::with(['admin:id,name,email'])

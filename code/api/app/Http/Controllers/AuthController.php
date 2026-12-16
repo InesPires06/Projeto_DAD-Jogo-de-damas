@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -41,32 +42,32 @@ class AuthController extends Controller
     }
 
     public function register(Request $request)
-{
-    $request->validate([
-        'name' => 'required|string|max:255',
-        'email' => 'required|email|unique:users,email',
-        'nickname' => 'required|string|max:20|unique:users,nickname',
-        'password' => 'required|string|min:8|confirmed',
-    ]);
+    {
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|unique:users,email',
+            'nickname' => 'required|string|max:20|unique:users,nickname',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
 
-    $user = User::create([
-        'name' => $request->name,
-        'email' => $request->email,
-        'nickname' => $request->nickname,
-        'password' => Hash::make($request->password),
-        'type' => 'P',
-        'coins_balance' => 50,
-        'rank_points' => 1000,
-        'blocked' => false,
-    ]);
+        $user = User::create([
+            'name' => $request->name,
+            'email' => $request->email,
+            'nickname' => $request->nickname,
+            'password' => Hash::make($request->password),
+            'type' => 'P',
+            'coins_balance' => 50,
+            'rank_points' => 1000,
+            'blocked' => false,
+        ]);
 
-    $token = $user->createToken('auth-token')->plainTextToken;
+        $token = $user->createToken('auth-token')->plainTextToken;
 
-    return response()->json([
-        'user' => $user,
-        'token' => $token,
-    ], 201);
-}
+        return response()->json([
+            'user' => $user,
+            'token' => $token,
+        ], 201);
+    }
 
     public function logout(Request $request)
     {
@@ -75,5 +76,29 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Logged out successfully',
         ]);
+    }
+
+    public function guest(Request $request)
+    {
+        $suffix = Str::random(12);
+
+        $user = User::create([
+            'name' => 'Convidado_' . substr($suffix, 0, 4),
+            'email' => "guest_{$suffix}@guest.local",
+            'nickname' => "guest_{$suffix}",
+            'password' => Hash::make(Str::random(32)),
+            'type' => 'P',
+            'coins_balance' => 0,
+            'rank_points' => 1000,
+            'blocked' => false,
+            'is_guest' => true,
+        ]);
+
+        $token = $user->createToken('guest-token')->plainTextToken;
+
+        return response()->json([
+            'user' => $user,
+            'token' => $token,
+        ], 201);
     }
 }

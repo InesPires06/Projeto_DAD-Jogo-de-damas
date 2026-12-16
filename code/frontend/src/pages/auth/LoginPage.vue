@@ -1,9 +1,10 @@
 <script setup>
 import { ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 
 const router = useRouter();
+const route = useRoute();
 const authStore = useAuthStore();
 
 const credentials = ref({
@@ -20,8 +21,14 @@ const handleLogin = async () => {
 
   try {
     await authStore.login(credentials.value);
-    // Redireciona para o Lobby após login bem-sucedido
-    router.push({ name: "lobby" });
+
+    // NOVO: se houver ?redirect=..., volta para lá
+    const redirect = route.query.redirect;
+    if (redirect) {
+      router.push(redirect);
+    } else {
+      router.push({ name: "lobby" });
+    }
   } catch (error) {
     errorMessage.value =
       error.response?.data?.message ||
@@ -48,17 +55,14 @@ const handleLogin = async () => {
       </p>
     </div>
 
-    <!-- Alerta de Erro -->
-    <!-- Modal de conta banida — usa Teleport para escapar ao layout -->
+    <!-- Modal conta banida -->
     <Teleport to="body">
       <div
         v-if="errorMessage && errorMessage.includes('banida')"
         class="fixed inset-0 bg-black/60 flex items-center justify-center z-[100] p-4"
         @click.self="errorMessage = ''"
       >
-        <div
-          class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center"
-        >
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center">
           <div
             class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center text-2xl mx-auto"
           >
@@ -75,6 +79,14 @@ const handleLogin = async () => {
         </div>
       </div>
     </Teleport>
+
+    <!-- Erro normal (não-banido) -->
+    <div
+      v-if="errorMessage && !errorMessage.includes('banida')"
+      class="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl font-medium"
+    >
+      {{ errorMessage }}
+    </div>
 
     <form @submit.prevent="handleLogin" class="space-y-4">
       <div class="space-y-1">
@@ -110,9 +122,9 @@ const handleLogin = async () => {
 
     <div class="text-center pt-2 text-xs text-stone-500 border-t border-stone-100">
       Ainda não tens conta?
-      <RouterLink to="/register" class="text-amber-800 font-bold hover:underline"
-        >Regista-te aqui</RouterLink
-      >
+      <RouterLink to="/register" class="text-amber-800 font-bold hover:underline">
+        Regista-te aqui
+      </RouterLink>
     </div>
   </div>
 </template>

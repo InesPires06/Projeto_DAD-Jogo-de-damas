@@ -11,9 +11,7 @@ const authStore = useAuthStore();
 
 const games = ref([]);
 const isLoading = ref(true);
-
 const errorMessage = ref("");
-const successMessage = ref("");
 
 const showError = (msg) => {
   errorMessage.value = msg;
@@ -22,7 +20,6 @@ const showError = (msg) => {
   }, 3000);
 };
 
-// Ir buscar os jogos
 const fetchGames = async () => {
   try {
     const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/games`);
@@ -34,37 +31,100 @@ const fetchGames = async () => {
   }
 };
 
-// Quando um novo jogo é criado, atualizar o Lobby
 const handleGameCreated = () => {
   fetchGames();
 };
 
-// Configurar Socket.IO
 onMounted(() => {
   fetchGames();
-
   socket.on("game_created", handleGameCreated);
 });
 
-// Limpar ligação ao sair do Lobby
 onUnmounted(() => {
   socket.off("game_created", handleGameCreated);
   socket.disconnect();
 });
 
-// Criar jogo
+// ---- Helpers ----
+const isMyGame = (game) => {
+  if (!authStore.isLoggedIn) return false;
+  const myId = authStore.user?.id;
+  return game.player1_user_id === myId || game.player2_user_id === myId;
+};
+
+const isRankedPending = (game) =>
+  game.game_type === "ranked" && game.player2_user_id === null;
+const isCasualPending = (game) =>
+  game.game_type === "casual" && game.player2_user_id === null;
+
+const buttonText = (game) => {
+  // Jogo que já é meu → continuar
+  if (isMyGame(game)) return "Continuar Jogo";
+
+  // Jogo em curso (2 jogadores) → assistir
+  if (game.player2_user_id !== null) return "Assistir";
+
+  // Pending ranked → só conta real
+  if (isRankedPending(game)) {
+    return !authStore.isLoggedIn || authStore.isGuest
+      ? "Login para jogar"
+      : "Entrar no Jogo";
+  }
+
+  // Pending casual → guest pode jogar
+  if (isCasualPending(game)) {
+    if (!authStore.isLoggedIn) return "Jogar como anónimo";
+    return "Entrar no Jogo";
+  }
+
+  return "Entrar no Jogo";
+};
+
+const buttonClass = (game) => {
+  if (isMyGame(game)) return "bg-amber-600 hover:bg-amber-500";
+
+  if (game.player2_user_id !== null) return "bg-slate-600 hover:bg-slate-500";
+
+  // Pending ranked → azul para "Login"
+  if (isRankedPending(game)) {
+    return !authStore.isLoggedIn || authStore.isGuest
+      ? "bg-blue-600 hover:bg-blue-500"
+      : "bg-emerald-600 hover:bg-emerald-500";
+  }
+
+  // Pending casual → sempre verde
+  return "bg-emerald-600 hover:bg-emerald-500";
+};
+
+// ---- Criar jogo ----
 const createGame = async (gameType) => {
-  if (gameType === "ranked" && !authStore.isLoggedIn) {
-    showError("Tens de iniciar sessão para jogar competitivo.");
+  // Ranked → sempre requer conta real
+  if (gameType === "ranked" && (!authStore.isLoggedIn || authStore.isGuest)) {
+    router.push({ name: "login", query: { redirect: "/lobby" } });
     return;
   }
 
-  try {
-    const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/games`, {
-      game_type: gameType,
-      is_bot: false,
-    });
+  // Casual ou Bot → se anónimo, cria guest automaticamente
+  if (!authStore.isLoggedIn) {
+    try {
+      await authStore.guestLogin();
+    } catch (e) {
+      showError("Erro ao criar sessão de convidado.");
+      return;
+    }
+  }
 
+  // Bot → se for chamado, força is_bot=true
+  const payload =
+    gameType === "bot"
+      ? { game_type: "casual", is_bot: true }
+      : { game_type: gameType, is_bot: false };
+
+  try {
+    const response = await axios.post(
+      `${import.meta.env.VITE_API_URL}/api/games`,
+      payload
+    );
     const newGameId = response.data.game.id;
     router.push(`/game/${newGameId}`);
   } catch (error) {
@@ -72,38 +132,57 @@ const createGame = async (gameType) => {
   }
 };
 
-// Entrar ou assistir a um jogo
+// ---- Entrar / assistir ----
 const joinGame = async (game) => {
   const myId = authStore.user?.id;
 
-  if (game.player1_user_id === myId) {
-    router.push(`/game/${game.id}?role=player1`);
+  // Se já é meu → continuar
+  if (
+    authStore.isLoggedIn &&
+    (game.player1_user_id === myId || game.player2_user_id === myId)
+  ) {
+    router.push(
+      `/game/${game.id}?role=${game.player1_user_id === myId ? "player1" : "player2"}`
+    );
     return;
   }
 
-  if (game.player2_user_id === myId) {
-    router.push(`/game/${game.id}?role=player2`);
-    return;
-  }
-
+  // Jogo tem 2 jogadores → assistir (sem login)
   if (game.player2_user_id !== null) {
     router.push(`/game/${game.id}?role=spectator`);
     return;
+  }
+
+  // Jogo pendente → quer entrar
+  if (isRankedPending(game)) {
+    // Ranked → só conta real
+    if (!authStore.isLoggedIn || authStore.isGuest) {
+      router.push({ name: "login", query: { redirect: "/lobby" } });
+      return;
+    }
+  } else {
+    // Casual → se anónimo, cria guest
+    if (!authStore.isLoggedIn) {
+      try {
+        await authStore.guestLogin();
+      } catch (e) {
+        showError("Erro ao criar sessão de convidado.");
+        return;
+      }
+    }
   }
 
   try {
     await axios.post(`${import.meta.env.VITE_API_URL}/api/games/${game.id}/join`);
     router.push(`/game/${game.id}?role=player2`);
   } catch (error) {
-    console.error("Erro ao entrar no jogo:", error);
-    alert(error.response?.data?.error || "Erro ao entrar no jogo");
+    showError(error.response?.data?.error || "Erro ao entrar no jogo");
   }
 };
 </script>
 
 <template>
   <div class="space-y-6">
-
     <!-- Aviso de Erro -->
     <div
       v-if="errorMessage"
@@ -112,8 +191,28 @@ const joinGame = async (game) => {
       <strong class="font-bold">Ops! </strong> {{ errorMessage }}
     </div>
 
-    <!-- Cabeçalho do Salão -->
-    <div class="flex items-center space-x-2">
+    <!-- Banner anónimo / guest -->
+    <div
+      v-if="!authStore.isLoggedIn || authStore.isGuest"
+      class="bg-blue-50 border border-blue-300 text-blue-800 px-4 py-3 rounded-xl text-sm"
+    >
+      <template v-if="authStore.isGuest">
+        Estás em <strong>modo convidado</strong>. Podes assistir ou jogar partidas
+        casuais. Para partidas competitivas, torneios e carteira,
+        <RouterLink to="/login" class="underline font-semibold">inicia sessão</RouterLink
+        >.
+      </template>
+      <template v-else>
+        Estás a navegar como <strong>anónimo</strong>. Podes assistir ou jogar partidas
+        casuais (será criada uma sessão de convidado). Para partidas competitivas e
+        carteira,
+        <RouterLink to="/login" class="underline font-semibold">inicia sessão</RouterLink
+        >.
+      </template>
+    </div>
+
+    <!-- Cabeçalho: criar jogos -->
+    <div class="flex flex-wrap items-center gap-2">
       <button
         @click="createGame('casual')"
         class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg shadow transition-colors"
@@ -127,6 +226,13 @@ const joinGame = async (game) => {
       >
         + Jogo Competitivo
       </button>
+
+      <button
+        @click="createGame('bot')"
+        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg shadow transition-colors"
+      >
+        🤖 Treino contra Bot
+      </button>
     </div>
 
     <!-- Loading -->
@@ -136,18 +242,13 @@ const joinGame = async (game) => {
 
     <!-- Lista de jogos -->
     <div v-else class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-
       <div
         v-for="game in games"
         :key="game.id"
         class="border rounded-xl p-5 bg-white shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between"
       >
-
         <div class="space-y-2">
-
-          <!-- Tipo e número do jogo -->
           <div class="flex justify-between items-center">
-
             <span
               class="text-xs font-semibold px-2.5 py-0.5 rounded-full"
               :class="
@@ -158,91 +259,56 @@ const joinGame = async (game) => {
             >
               {{ game.game_type === "ranked" ? "Competitivo" : "Casual" }}
             </span>
-
-            <span class="text-xs text-slate-400">
-              Jogo #{{ game.id }}
-            </span>
-
+            <span class="text-xs text-slate-400">Jogo #{{ game.id }}</span>
           </div>
 
-          <!-- Jogadores -->
           <div class="pt-2">
-
             <p class="text-sm font-semibold text-slate-700">
               Jogador 1:
               <span class="font-normal">
                 {{ game.player1?.name || "Desconhecido" }}
               </span>
             </p>
-
             <p class="text-sm font-semibold text-slate-700">
               Jogador 2:
-
               <span
                 class="font-normal"
                 :class="!game.player2 ? 'text-amber-600 italic' : ''"
               >
                 {{ game.player2?.name || "À espera de oponente..." }}
               </span>
-
             </p>
-
           </div>
-
         </div>
 
-        <!-- Aposta e botão -->
         <div class="mt-4 pt-3 border-t flex items-center justify-between">
-
           <span class="text-xs text-slate-500">
             Aposta:
-            <strong class="text-slate-800">
-              {{ game.stake || 0 }} moedas
-            </strong>
+            <strong class="text-slate-800">{{ game.stake || 0 }} moedas</strong>
           </span>
 
           <button
             @click="joinGame(game)"
+            :class="buttonClass(game)"
             class="px-4 py-2 text-xs font-bold rounded-lg text-white transition-colors shadow-sm"
-            :class="[
-              game.player1_user_id === authStore.user?.id ||
-              game.player2_user_id === authStore.user?.id
-                ? 'bg-amber-600 hover:bg-amber-500'
-                : game.player2_user_id === null
-                ? 'bg-emerald-600 hover:bg-emerald-500'
-                : 'bg-slate-600 hover:bg-slate-500',
-            ]"
           >
-
-            <template
-              v-if="
-                game.player1_user_id === authStore.user?.id ||
-                game.player2_user_id === authStore.user?.id
-              "
-            >
-              Continuar Jogo
-            </template>
-
-            <template v-else-if="game.player2_user_id === null">
-              Entrar no Jogo
-            </template>
-
-            <template v-else>
-              Assistir
-            </template>
-
+            {{ buttonText(game) }}
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Se não houver jogos -->
-    <div
-      v-if="!isLoading && games.length === 0"
-      class="text-center py-10 text-slate-500"
-    >
+    <!-- Sem jogos -->
+    <div v-if="!isLoading && games.length === 0" class="text-center py-10 text-slate-500">
       Nenhum jogo ativo no momento.
-      Clica em "+ Criar Jogo" para começar!
+      <template v-if="authStore.isLoggedIn && !authStore.isGuest">
+        Clica em "+ Jogo Casual" para começar!
+      </template>
+      <template v-else>
+        Clica em "+ Jogo Casual" (será criada uma sessão de convidado) ou
+        <RouterLink to="/login" class="underline font-semibold">inicia sessão</RouterLink>
+        para partidas competitivas.
+      </template>
     </div>
   </div>
 </template>
