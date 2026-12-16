@@ -10,6 +10,7 @@ class RankingController extends Controller
     {
         $players = User::where('type', 'P')
             ->where('blocked', false)
+            ->where('is_guest', false) 
             ->orderByDesc('rank_points')
             ->orderBy('id')
             ->paginate(20, ['id', 'nickname', 'name', 'photo_avatar_filename', 'rank_points']);

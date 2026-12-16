@@ -18,6 +18,8 @@ Route::post('/register', [AuthController::class, 'register']);
 // listar e criar jogos
 Route::get('/games', [GameController::class, 'index']);
 Route::get('/games/{id}', [GameController::class, 'show']);
+
+// Guest route
 Route::post('/guest', [AuthController::class, 'guest']);
 
 // Protected routes
