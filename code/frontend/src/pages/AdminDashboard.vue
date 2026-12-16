@@ -44,7 +44,7 @@ const showSuccess = (msg) => {
 // ===== API CALLS =====
 const fetchStats = async () => {
   try {
-    const res = await axios.get("http://localhost:8000/api/admin/stats");
+    const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/stats`);
     stats.value = res.data;
   } catch (e) {
     showError(e.response?.data?.error || "Erro ao carregar estatísticas.");
@@ -53,7 +53,7 @@ const fetchStats = async () => {
 
 const fetchUsers = async () => {
   try {
-    const res = await axios.get("http://localhost:8000/api/admin/users", {
+    const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/users`, {
       params: { search: userSearch.value || undefined },
     });
     users.value = res.data;
@@ -64,7 +64,7 @@ const fetchUsers = async () => {
 
 const fetchTransactions = async () => {
   try {
-    const res = await axios.get("http://localhost:8000/api/admin/transactions");
+    const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/transactions`);
     transactions.value = res.data;
   } catch (e) {
     showError(e.response?.data?.error || "Erro ao carregar transações.");
@@ -73,7 +73,7 @@ const fetchTransactions = async () => {
 
 const fetchAuditLogs = async () => {
   try {
-    const res = await axios.get("http://localhost:8000/api/admin/audit-logs");
+    const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/audit-logs`);
     auditLogs.value = res.data;
   } catch (e) {
     showError(e.response?.data?.error || "Erro ao carregar audit logs.");
@@ -82,7 +82,7 @@ const fetchAuditLogs = async () => {
 
 const fetchSettings = async () => {
   try {
-    const res = await axios.get("http://localhost:8000/api/admin/settings");
+    const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/settings`);
     settings.value = { ...settings.value, ...res.data };
   } catch (e) {
     showError(e.response?.data?.error || "Erro ao carregar configurações.");
@@ -111,12 +111,12 @@ const executeConfirm = async () => {
 
   try {
     if (type === "ban") {
-      await axios.post(`http://localhost:8000/api/admin/users/${user.id}/ban`, {
+      await axios.post(`${import.meta.env.VITE_API_URL}/api/admin/users/${user.id}/ban`, {
         reason: "Banido pelo admin",
       });
       showSuccess(`${user.name} foi banido.`);
     } else {
-      await axios.post(`http://localhost:8000/api/admin/users/${user.id}/unban`);
+      await axios.post(`${import.meta.env.VITE_API_URL}/api/admin/users/${user.id}/unban`);
       showSuccess(`${user.name} foi desbanido.`);
     }
     await fetchUsers();
@@ -132,7 +132,7 @@ const executeConfirm = async () => {
 const saveSettings = async () => {
   isLoading.value = true;
   try {
-    await axios.put("http://localhost:8000/api/admin/settings", {
+    await axios.put(`${import.meta.env.VITE_API_URL}/api/admin/settings`, {
       platform_fee_percent: settings.value.platform_fee_percent,
       coins_per_euro: settings.value.coins_per_euro,
       ranked_entry_fee: settings.value.ranked_entry_fee,

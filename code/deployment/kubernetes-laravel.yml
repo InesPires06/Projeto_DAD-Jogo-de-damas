@@ -20,6 +20,21 @@ spec:
           image: registry-172.22.21.115.sslip.io/dad-group-5/api:v1.0.9
           ports:
             - containerPort: 80
+          env:
+            - name: APP_KEY
+              value: "base64:Yj1cO/xHsGt8VAQys7Fn8TyN/tNJ432dgINXFP/ruL4="
+            - name: DB_CONNECTION
+              value: "mysql"
+            - name: DB_HOST
+              value: "mysql"
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_DATABASE
+              value: "project"
+            - name: DB_USERNAME
+              value: "root"
+            - name: DB_PASSWORD
+              value: ""
           readinessProbe:
             httpGet:
               path: /up

@@ -11,7 +11,7 @@ const router = useRouter();
 const authStore = useAuthStore();
 
 const gameId = route.params.id;
-const socket = io("http://localhost:3000");
+const socket = io(import.meta.env.VITE_WS_URL);
 
 const playerWhite = ref({ name: "...", rating: 0, captured: 0, time: "05:00" });
 const playerBlack = ref({ name: "...", rating: 0, captured: 0, time: "05:00" });
@@ -43,7 +43,7 @@ const showError = (msg) => {
 const fetchGame = async () => {
   try {
     const response = await axios.get(
-      `http://localhost:8000/api/games/${gameId}`
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}`
     );
 
     const game = response.data;
@@ -89,7 +89,7 @@ const fetchGame = async () => {
 const fetchValidMoves = async (row, col) => {
   try {
     const response = await axios.post(
-      `http://localhost:8000/api/games/${gameId}/valid-moves`,
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/valid-moves`,
       { from_row: row, from_col: col }
     );
 
@@ -117,7 +117,7 @@ const handleMove = async (from, to) => {
 
   try {
     const response = await axios.post(
-      `http://localhost:8000/api/games/${gameId}/move`,
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/move`,
       {
         from_row: from.row,
         from_col: from.col,
@@ -137,7 +137,7 @@ const handleMove = async (from, to) => {
 const offerDraw = async () => {
   try {
     await axios.post(
-      `http://localhost:8000/api/games/${gameId}/offer-draw`
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/offer-draw`
     );
 
     drawOffered.value = true;
@@ -151,7 +151,7 @@ const offerDraw = async () => {
 const respondDraw = async (accept) => {
   try {
     await axios.post(
-      `http://localhost:8000/api/games/${gameId}/respond-draw`,
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/respond-draw`,
       { accept }
     );
 
@@ -243,7 +243,7 @@ const confirmResign = async () => {
   try {
     if (gameStatus.value === "Pending") {
       await axios.delete(
-        `http://localhost:8000/api/games/${gameId}`
+        `${import.meta.env.VITE_API_URL}/api/games/${gameId}`
       );
 
       showResignModal.value = false;
@@ -252,7 +252,7 @@ const confirmResign = async () => {
     }
 
     await axios.post(
-      `http://localhost:8000/api/games/${gameId}/resign`
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/resign`
     );
 
     showResignModal.value = false;

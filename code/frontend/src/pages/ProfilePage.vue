@@ -34,7 +34,7 @@ const formatDuration = (seconds) => {
 const fetchGames = async () => {
   loading.value = true
   try {
-    const res = await axios.get('http://localhost:8000/api/users/me/games', {
+    const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/users/me/games`, {
       params: { page: page.value },
     })
     stats.value = res.data.stats
