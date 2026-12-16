@@ -5,7 +5,7 @@ import { useAuthStore } from "@/stores/auth";
 import axios from "axios";
 import { io } from "socket.io-client";
 
-const socket = io("http://localhost:3000");
+const socket = io(import.meta.env.VITE_WS_URL);
 const router = useRouter();
 const authStore = useAuthStore();
 
@@ -22,7 +22,7 @@ const showError = (msg) => {
 
 const fetchGames = async () => {
   try {
-    const response = await axios.get("http://localhost:8000/api/games");
+    const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/games`);
     games.value = response.data;
   } catch (error) {
     console.error("Erro ao carregar os jogos:", error);
@@ -104,7 +104,7 @@ const createGame = async (gameType) => {
     return;
   }
 
-  // Casual → se anónimo, cria guest automaticamente
+  // Casual ou Bot → se anónimo, cria guest automaticamente
   if (!authStore.isLoggedIn) {
     try {
       await authStore.guestLogin();
@@ -121,7 +121,10 @@ const createGame = async (gameType) => {
       : { game_type: gameType, is_bot: false };
 
   try {
-    const response = await axios.post("http://localhost:8000/api/games", payload);
+    const response = await axios.post(
+      `${import.meta.env.VITE_API_URL}/api/games`,
+      payload
+    );
     const newGameId = response.data.game.id;
     router.push(`/game/${newGameId}`);
   } catch (error) {
@@ -170,7 +173,7 @@ const joinGame = async (game) => {
   }
 
   try {
-    await axios.post(`http://localhost:8000/api/games/${game.id}/join`);
+    await axios.post(`${import.meta.env.VITE_API_URL}/api/games/${game.id}/join`);
     router.push(`/game/${game.id}?role=player2`);
   } catch (error) {
     showError(error.response?.data?.error || "Erro ao entrar no jogo");

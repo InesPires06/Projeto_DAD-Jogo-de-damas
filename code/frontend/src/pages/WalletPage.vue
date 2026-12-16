@@ -103,7 +103,7 @@ const extractError = (error) => {
 const fetchTransactions = async () => {
   loadingHistory.value = true;
   try {
-    const res = await axios.get("http://localhost:8000/api/wallet/transactions");
+    const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/wallet/transactions`);
     transactions.value = res.data;
   } catch (e) {
     console.error("Erro ao carregar histórico:", e);
@@ -114,7 +114,7 @@ const fetchTransactions = async () => {
 
 const fetchSettings = async () => {
   try {
-    const res = await axios.get("http://localhost:8000/api/settings");
+    const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/settings`);
     settings.value = res.data;
   } catch (e) {
     console.error("Erro a carregar settings:", e);
@@ -122,6 +122,7 @@ const fetchSettings = async () => {
 };
 
 onMounted(() => {
+  authStore.fetchUser();
   fetchSettings();
   fetchTransactions();
 });
@@ -132,7 +133,7 @@ const submitDeposit = async () => {
   successMessage.value = "";
   isLoading.value = true;
   try {
-    const response = await axios.post("http://localhost:8000/api/wallet/deposit", {
+    const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/wallet/deposit`, {
       type: depositForm.value.type,
       reference: depositForm.value.reference,
       value: depositValue.value,
@@ -155,7 +156,7 @@ const submitWithdraw = async () => {
   successMessage.value = "";
   isLoading.value = true;
   try {
-    const response = await axios.post("http://localhost:8000/api/wallet/withdraw", {
+    const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/wallet/withdraw`, {
       type: withdrawForm.value.type,
       reference: withdrawForm.value.reference,
       value: withdrawValue.value,

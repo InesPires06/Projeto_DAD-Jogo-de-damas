@@ -1,5 +1,5 @@
 <?php
-
+use App\Http\Controllers\UserGamesController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\RankingController;
@@ -26,6 +26,7 @@ Route::middleware('auth:sanctum')->group(function () {
         return $request->user();
     });
     Route::post('logout', [AuthController::class, 'logout']);
+    Route::get('/users/me/games', [UserGamesController::class, 'index']);
 
     // Settings route
     Route::get('/settings', function () {

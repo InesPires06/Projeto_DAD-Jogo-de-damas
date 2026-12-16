@@ -11,7 +11,7 @@ const router = useRouter();
 const authStore = useAuthStore();
 
 const gameId = route.params.id;
-const socket = io("http://localhost:3000");
+const socket = io(import.meta.env.VITE_WS_URL);
 
 const playerWhite = ref({ name: "...", rating: 0, captured: 0 });
 const playerBlack = ref({ name: "...", rating: 0, captured: 0 });
@@ -106,7 +106,9 @@ const startCountdown = (lastMoveAt) => {
 
 const fetchGame = async () => {
   try {
-    const response = await axios.get(`http://localhost:8000/api/games/${gameId}`);
+    const response = await axios.get(
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}`
+    );
 
     const game = response.data;
     gameStatus.value = game.status;
@@ -154,7 +156,7 @@ const fetchGame = async () => {
 const fetchValidMoves = async (row, col) => {
   try {
     const response = await axios.post(
-      `http://localhost:8000/api/games/${gameId}/valid-moves`,
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/valid-moves`,
       { from_row: row, from_col: col }
     );
     validMoves.value = response.data;
@@ -177,12 +179,15 @@ const handleMove = async (from, to) => {
   validMoves.value = [];
 
   try {
-    const response = await axios.post(`http://localhost:8000/api/games/${gameId}/move`, {
-      from_row: from.row,
-      from_col: from.col,
-      to_row: to.row,
-      to_col: to.col,
-    });
+    const response = await axios.post(
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/move`,
+      {
+        from_row: from.row,
+        from_col: from.col,
+        to_row: to.row,
+        to_col: to.col,
+      }
+    );
 
     boardState.value = response.data.board_state;
     currentTurn.value = response.data.current_turn === 1 ? "white" : "black";
@@ -193,7 +198,10 @@ const handleMove = async (from, to) => {
 
 const offerDraw = async () => {
   try {
-    await axios.post(`http://localhost:8000/api/games/${gameId}/offer-draw`);
+    await axios.post(
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/offer-draw`
+    );
+
     drawOffered.value = true;
     drawMessage.value = "Proposta de empate enviada ao adversário.";
   } catch (error) {
@@ -203,7 +211,11 @@ const offerDraw = async () => {
 
 const respondDraw = async (accept) => {
   try {
-    await axios.post(`http://localhost:8000/api/games/${gameId}/respond-draw`, { accept });
+    await axios.post(
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/respond-draw`,
+      { accept }
+    );
+
     drawOfferReceived.value = false;
 
     if (accept) {
@@ -256,6 +268,7 @@ onMounted(() => {
   });
 
   socket.on("game_over", (data) => {
+    authStore.fetchUser();
     gameStatus.value = "Ended";
     drawOffered.value = false;
     drawOfferReceived.value = false;
@@ -296,13 +309,19 @@ onUnmounted(() => {
 const confirmResign = async () => {
   try {
     if (gameStatus.value === "Pending") {
-      await axios.delete(`http://localhost:8000/api/games/${gameId}`);
+      await axios.delete(
+        `${import.meta.env.VITE_API_URL}/api/games/${gameId}`
+      );
+
       showResignModal.value = false;
       router.push("/lobby");
       return;
     }
 
-    await axios.post(`http://localhost:8000/api/games/${gameId}/resign`);
+    await axios.post(
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/resign`
+    );
+
     showResignModal.value = false;
     gameStatus.value = "Ended";
     gameWinner.value = "Desististe. O adversário ganhou o jogo.";

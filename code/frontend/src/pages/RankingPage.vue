@@ -11,7 +11,7 @@ const loading = ref(false);
 const fetchRanking = async () => {
   loading.value = true;
   try {
-    const response = await axios.get("http://localhost:8000/api/ranking", {
+    const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/ranking`, {
       params: { page: page.value },
     });
     players.value = response.data.data;
