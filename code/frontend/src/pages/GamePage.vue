@@ -203,6 +203,7 @@ onMounted(() => {
   });
 
   socket.on("game_over", (data) => {
+    authStore.fetchUser();
     gameStatus.value = "Ended";
     drawOffered.value = false;
     drawOfferReceived.value = false;

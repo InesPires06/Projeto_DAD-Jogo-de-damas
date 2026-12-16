@@ -122,6 +122,7 @@ const fetchSettings = async () => {
 };
 
 onMounted(() => {
+  authStore.fetchUser();
   fetchSettings();
   fetchTransactions();
 });
