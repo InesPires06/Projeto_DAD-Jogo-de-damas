@@ -271,11 +271,12 @@ const joinGame = async (game) => {
             </p>
             <p class="text-sm font-semibold text-slate-700">
               Jogador 2:
-              <span
-                class="font-normal"
-                :class="!game.player2 ? 'text-amber-600 italic' : ''"
-              >
-                {{ game.player2?.name || "À espera de oponente..." }}
+              <span v-if="game.player2?.name" class="font-normal">
+                {{ game.player2.name }}
+              </span>
+              <span v-else-if="game.is_bot" class="font-normal"> 🤖 Bot </span>
+              <span v-else class="font-normal text-amber-600 italic">
+                À espera de oponente...
               </span>
             </p>
           </div>

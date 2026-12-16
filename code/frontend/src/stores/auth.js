@@ -17,6 +17,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => token.value !== null)
   const isAdmin = computed(() => user.value?.type === 'A' || user.value?.role === 'Admin')
+   const isGuest = computed(() => user.value?.is_guest === true)
 
   const displayName = computed(() => {
     return isLoggedIn.value ? user.value?.name || 'anonymous' : 'anonymous'
@@ -59,6 +60,21 @@ export const useAuthStore = defineStore('auth', () => {
     return response;
   }
 
+  async function guestLogin() {
+    const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/guest`)
+
+    token.value = response.data.token
+    user.value = response.data.user
+
+    localStorage.setItem('auth_token', token.value)
+    localStorage.setItem('auth_user', JSON.stringify(user.value))
+
+    axios.defaults.headers.common.Authorization = `Bearer ${token.value}`
+
+    socketStore.login(user.value)
+    return response
+  }
+
   async function logout() {
     try {
       await axios.post(`${import.meta.env.VITE_API_URL}/api/logout`)
@@ -79,8 +95,10 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     isLoggedIn,
     isAdmin,
+    isGuest,
     displayName,
     login,
+    guestLogin,
     register,
     logout,
     fetchUser,

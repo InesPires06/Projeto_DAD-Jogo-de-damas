@@ -188,31 +188,23 @@ class GameController extends Controller
         $now = now();
         $lastMoveAt = $game->last_move_at;
 
-        // 1. Status check
         if ($game->status === 'Ended' || $game->status === 'finished' || $game->status === 'Interrupted') {
             return response()->json(['error' => 'Este jogo já terminou.'], 403);
         }
 
-        // 2. Timeout check (só se já houve movimento)
         if ($lastMoveAt) {
             $elapsed = abs((int) $now->diffInSeconds($lastMoveAt));
-
             if ($game->current_turn === 1) {
-                $newTimeLeft = max(0, (int) $game->time_left_p1 - $elapsed);
-                $game->time_left_p1 = $newTimeLeft;
-                if ($newTimeLeft <= 0) {
+                $game->time_left_p1 = max(0, (int) $game->time_left_p1 - $elapsed);
+                if ($game->time_left_p1 <= 0)
                     return $this->declareTimeoutWinner($game, $game->player2_user_id);
-                }
             } else {
-                $newTimeLeft = max(0, (int) $game->time_left_p2 - $elapsed);
-                $game->time_left_p2 = $newTimeLeft;
-                if ($newTimeLeft <= 0) {
+                $game->time_left_p2 = max(0, (int) $game->time_left_p2 - $elapsed);
+                if ($game->time_left_p2 <= 0)
                     return $this->declareTimeoutWinner($game, $game->player1_user_id);
-                }
             }
         }
 
-        // 3. Atualizar last_move_at
         $game->last_move_at = $now;
 
         $request->validate([
@@ -238,78 +230,155 @@ class GameController extends Controller
 
         $engine = new GameEngine();
         $player = $game->current_turn;
-        $currentBoard = $game->board_state;
-
-        $newBoard = $engine->validateMove($currentBoard, $move, $player);
+        $newBoard = $engine->validateMove($game->board_state, $move, $player);
 
         if ($newBoard === null) {
             return response()->json(['error' => 'Movimento inválido.'], 422);
         }
 
+        // Aplicar movimento humano
         $game->board_state = $newBoard;
         $game->current_turn = $player * -1;
-
-        $moves = $game->moves ?? [];
-        $moves[] = $move;
-        $game->moves = $moves;
+        $game->moves = array_merge($game->moves ?? [], [$move]);
         $game->save();
 
+        // Estado APÓS movimento humano (para animação no frontend)
+        $boardAfterHuman = $game->board_state;
+
+        // Verificar se humano venceu (oponente sem peças/movimentos)
+        $nextPlayer = $game->current_turn;
         $opponentPieces = 0;
         $hasValidMoves = false;
-        $nextPlayer = $game->current_turn;
-
         for ($r = 0; $r < 8; $r++) {
             for ($c = 0; $c < 8; $c++) {
-                $piece = $newBoard[$r][$c];
+                $piece = $game->board_state[$r][$c];
                 if (($nextPlayer === 1 && $piece > 0) || ($nextPlayer === -1 && $piece < 0)) {
                     $opponentPieces++;
-                    if (!$hasValidMoves) {
-                        $allMoves = $engine->getAllLegalMoves($newBoard, $nextPlayer);
-                        if (count($allMoves) > 0) {
-                            $hasValidMoves = true;
-                        }
+                    if (!$hasValidMoves && count($engine->getAllLegalMoves($game->board_state, $nextPlayer)) > 0) {
+                        $hasValidMoves = true;
                     }
                 }
             }
         }
+        $humanWon = ($opponentPieces === 0 || !$hasValidMoves);
 
-        $isGameOver = ($opponentPieces === 0 || !$hasValidMoves);
+        $botMove = null;
+        $isGameOver = false;
+        $winnerId = null;
 
-        if ($isGameOver) {
-            $winnerId = ($nextPlayer === 1) ? $game->player2_user_id : $game->player1_user_id;
+        if ($humanWon) {
+            $winnerId = ($player === 1) ? $game->player1_user_id : $game->player2_user_id;
             $reason = ($opponentPieces === 0) ? 'no_pieces' : 'blocked';
             $game = GameFinisher::finish($game, $winnerId, $reason);
+            $isGameOver = true;
+        } elseif ($game->is_bot && $game->current_turn === -1) {
+            // Bot joga
+            $botMoves = $engine->getAllLegalMoves($game->board_state, -1);
+            if (count($botMoves) > 0) {
+                // Preferir capturas (bot guloso)
+                usort($botMoves, fn($a, $b) => count($b['captures']) - count($a['captures']));
+                $chosen = $botMoves[0];
 
-            try {
-                Http::post('http://localhost:3000/broadcast-move', [
-                    'gameId' => $game->id,
-                    'board_state' => $game->board_state,
-                    'current_turn' => $game->current_turn,
-                    'event' => 'game_over',
-                    'winner_id' => $game->winner_user_id,
-                    'end_reason' => $game->end_reason
-                ]);
-            } catch (\Exception $e) {
+                $path = [];
+                foreach ($chosen['captures'] as $cap) {
+                    $path[] = [
+                        'row' => $cap['landing_row'],
+                        'col' => $cap['landing_col'],
+                        'captured_row' => $cap['row'],
+                        'captured_col' => $cap['col'],
+                    ];
+                }
+
+                $botMove = [
+                    'from_row' => $chosen['from_row'],
+                    'from_col' => $chosen['from_col'],
+                    'to_row' => $chosen['to_row'],
+                    'to_col' => $chosen['to_col'],
+                    'path' => $path,
+                ];
+
+                $botBoard = $engine->validateMove($game->board_state, [
+                    'from_row' => $chosen['from_row'],
+                    'from_col' => $chosen['from_col'],
+                    'to_row' => $chosen['to_row'],
+                    'to_col' => $chosen['to_col'],
+                ], -1);
+
+                if ($botBoard !== null) {
+                    $game->board_state = $botBoard;
+                    $game->current_turn = 1;
+                    $game->moves = array_merge($game->moves ?? [], [
+                        [
+                            'from_row' => $chosen['from_row'],
+                            'from_col' => $chosen['from_col'],
+                            'to_row' => $chosen['to_row'],
+                            'to_col' => $chosen['to_col'],
+                            'by' => 'bot',
+                        ]
+                    ]);
+                    $game->save();
+
+                    // Verificar se bot venceu
+                    $humanPieces = 0;
+                    $humanHasMoves = false;
+                    for ($r = 0; $r < 8; $r++) {
+                        for ($c = 0; $c < 8; $c++) {
+                            if ($game->board_state[$r][$c] > 0) {
+                                $humanPieces++;
+                                if (!$humanHasMoves && count($engine->getAllLegalMoves($game->board_state, 1)) > 0) {
+                                    $humanHasMoves = true;
+                                }
+                            }
+                        }
+                    }
+                    if ($humanPieces === 0 || !$humanHasMoves) {
+                        $reason = ($humanPieces === 0) ? 'no_pieces' : 'blocked';
+                        $game = GameFinisher::finish($game, null, $reason);
+                        $game->loser_user_id = $game->player1_user_id;
+                        $game->save();
+                        $isGameOver = true;
+                        $winnerId = null;
+                    }
+                }
+            } else {
+                $winnerId = $game->player1_user_id;
+                $game = GameFinisher::finish($game, $winnerId, 'blocked');
+                $isGameOver = true;
             }
+        }
+
+        // Broadcast
+        $wsPayload = [
+            'gameId' => $game->id,
+            'board_state' => $game->board_state,
+            'current_turn' => $game->current_turn,
+        ];
+        if ($isGameOver) {
+            $wsPayload['event'] = 'game_over';
+            $wsPayload['winner_id'] = $winnerId;
+            $wsPayload['end_reason'] = $game->end_reason;
         } else {
-            try {
-                Http::post('http://localhost:3000/broadcast-move', [
-                    'gameId' => $game->id,
-                    'board_state' => $game->board_state,
-                    'current_turn' => $game->current_turn,
-                    'time_left_p1' => $game->time_left_p1,
-                    'time_left_p2' => $game->time_left_p2,
-                    'last_move_at' => $game->last_move_at?->toIso8601String(),
-                    'event' => 'move_made'
-                ]);
-            } catch (\Exception $e) {
-            }
+            $wsPayload['event'] = 'move_made';
+            $wsPayload['time_left_p1'] = $game->time_left_p1;
+            $wsPayload['time_left_p2'] = $game->time_left_p2;
+            $wsPayload['last_move_at'] = $game->last_move_at?->toIso8601String();
+        }
+        try {
+            Http::post('http://localhost:3000/broadcast-move', $wsPayload);
+        } catch (\Exception $e) {
         }
 
         return response()->json([
             'message' => 'Movimento efetuado com sucesso.',
-            'board_state' => $newBoard,
-            'current_turn' => $game->current_turn
+            'board_state' => $game->board_state,
+            'board_after_human' => $boardAfterHuman,
+            'bot_move' => $botMove,
+            'current_turn' => $game->current_turn,
+            'is_game_over' => $isGameOver,
+            'winner_id' => $winnerId,
+            'time_left_p1' => $game->time_left_p1,
+            'time_left_p2' => $game->time_left_p2,
+            'last_move_at' => $game->last_move_at?->toIso8601String(),
         ], 200);
     }
 
