@@ -7,6 +7,7 @@ import ProfilePage from '@/pages/ProfilePage.vue'
 import WalletPage from '@/pages/WalletPage.vue'
 import RankingPage from '@/pages/RankingPage.vue'
 import AdminDashboard from '@/pages/AdminDashboard.vue'
+import CreateTournamentPage from "@/pages/CreateTournamentPage.vue";
 
 // Páginas criadas em src/pages/auth/
 import LoginPage from '@/pages/auth/LoginPage.vue'
@@ -62,6 +63,11 @@ const router = createRouter({
       name: 'admin',
       component: AdminDashboard,
       meta: { requiresAuth: true, requiresAdmin: true }, // Requer Admin
+    },
+    {
+      path: "/tournaments/create",
+      name: "create-tournament",
+      component: CreateTournamentPage
     },
   ],
 })
