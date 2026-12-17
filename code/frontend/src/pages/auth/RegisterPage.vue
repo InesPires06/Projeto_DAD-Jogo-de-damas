@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from "vue";
+import { ref, computed } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 
@@ -17,12 +17,24 @@ const form = ref({
 const errorMessage = ref("");
 const isLoading = ref(false);
 
+const passwordRules = computed(() => ({
+  minLength: form.value.password.length >= 8,
+  hasUpper: /[A-Z]/.test(form.value.password),
+  hasLower: /[a-z]/.test(form.value.password),
+  hasNumber: /\d/.test(form.value.password),
+  hasSymbol: /[^A-Za-z0-9]/.test(form.value.password),
+  matches:
+    form.value.password !== "" &&
+    form.value.password === form.value.password_confirmation,
+}));
+
+const isPasswordValid = computed(() => Object.values(passwordRules.value).every(Boolean));
+
 const handleRegister = async () => {
   errorMessage.value = "";
 
-  // Validação local (espelha o backend)
-  if (form.value.password.length < 8) {
-    errorMessage.value = "A palavra-passe tem de ter pelo menos 8 caracteres.";
+  if (!isPasswordValid.value) {
+    errorMessage.value = "A palavra-passe não cumpre todos os requisitos de segurança.";
     return;
   }
   if (form.value.password !== form.value.password_confirmation) {
@@ -55,7 +67,9 @@ const handleRegister = async () => {
 <template>
   <div class="max-w-md mx-auto my-8 bg-white p-8 rounded-xl border shadow-sm space-y-6">
     <div class="space-y-2 text-center">
-      <h1 class="text-2xl font-bold tracking-tight text-slate-800">Criar Conta de Jogador</h1>
+      <h1 class="text-2xl font-bold tracking-tight text-slate-800">
+        Criar Conta de Jogador
+      </h1>
       <p class="text-sm text-slate-500">
         Regista-te para jogares partidas competitivas e gerires a tua carteira.
       </p>
@@ -91,7 +105,9 @@ const handleRegister = async () => {
           placeholder="Ex: mariasilva"
           class="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
         />
-        <p class="text-xs text-slate-400">Até 20 caracteres · usado no ranking e no jogo</p>
+        <p class="text-xs text-slate-400">
+          Até 20 caracteres · usado no ranking e no jogo
+        </p>
       </div>
 
       <div class="space-y-1">
@@ -115,10 +131,32 @@ const handleRegister = async () => {
           placeholder="Mínimo 8 caracteres"
           class="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
         />
+        <ul class="mt-2 space-y-1 text-xs">
+          <li :class="passwordRules.minLength ? 'text-emerald-600' : 'text-slate-400'">
+            {{ passwordRules.minLength ? "✓" : "•" }} Mínimo 8 caracteres
+          </li>
+          <li :class="passwordRules.hasUpper ? 'text-emerald-600' : 'text-slate-400'">
+            {{ passwordRules.hasUpper ? "✓" : "•" }} Pelo menos uma maiúscula
+          </li>
+          <li :class="passwordRules.hasLower ? 'text-emerald-600' : 'text-slate-400'">
+            {{ passwordRules.hasLower ? "✓" : "•" }} Pelo menos uma minúscula
+          </li>
+          <li :class="passwordRules.hasNumber ? 'text-emerald-600' : 'text-slate-400'">
+            {{ passwordRules.hasNumber ? "✓" : "•" }} Pelo menos um número
+          </li>
+          <li :class="passwordRules.hasSymbol ? 'text-emerald-600' : 'text-slate-400'">
+            {{ passwordRules.hasSymbol ? "✓" : "•" }} Pelo menos um símbolo (!@#$%...)
+          </li>
+          <li :class="passwordRules.matches ? 'text-emerald-600' : 'text-slate-400'">
+            {{ passwordRules.matches ? "✓" : "•" }} As palavras-passe coincidem
+          </li>
+        </ul>
       </div>
 
       <div class="space-y-1">
-        <label class="text-xs font-semibold text-slate-700">Confirmar Palavra-passe</label>
+        <label class="text-xs font-semibold text-slate-700"
+          >Confirmar Palavra-passe</label
+        >
         <input
           v-model="form.password_confirmation"
           type="password"
@@ -130,7 +168,7 @@ const handleRegister = async () => {
 
       <button
         type="submit"
-        :disabled="isLoading"
+        :disabled="isLoading || !isPasswordValid"
         class="w-full py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold text-sm rounded-lg shadow transition-colors disabled:opacity-50"
       >
         {{ isLoading ? "A criar conta..." : "Registar Conta" }}

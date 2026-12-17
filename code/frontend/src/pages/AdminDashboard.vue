@@ -118,19 +118,33 @@ const executeConfirm = async () => {
 };
 
 const saveSettings = async () => {
+  const fee = Number(settings.value.platform_fee_percent);
+  if (Number.isNaN(fee) || fee < 0 || fee > 50) {
+    showError("A taxa da plataforma tem de estar entre 0% e 50%.");
+    return;
+  }
+
   isLoading.value = true;
   try {
     await axios.put(`${import.meta.env.VITE_API_URL}/api/admin/settings`, {
-      platform_fee_percent: settings.value.platform_fee_percent,
+      platform_fee_percent: fee,
       coins_per_euro: settings.value.coins_per_euro,
       ranked_entry_fee: settings.value.ranked_entry_fee,
       welcome_bonus: settings.value.welcome_bonus,
       game_time_limit: settings.value.game_time_limit,
     });
     showSuccess("Configurações atualizadas.");
+    await fetchStats();
     await fetchAuditLogs();
   } catch (e) {
-    showError(e.response?.data?.error || "Erro ao guardar.");
+    const errors = e.response?.data?.errors;
+    const firstValidationError = errors ? Object.values(errors)[0]?.[0] : null;
+    showError(
+      firstValidationError ||
+        e.response?.data?.message ||
+        e.response?.data?.error ||
+        "Erro ao guardar."
+    );
   } finally {
     isLoading.value = false;
   }
@@ -213,7 +227,7 @@ onMounted(async () => {
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Receita da plataforma</p>
           <p class="text-3xl font-bold text-emerald-700">{{ stats.coins.platform_fee }}</p>
-          <p class="text-xs text-slate-400 mt-1">Taxas de 10% acumuladas</p>
+          <p class="text-xs text-slate-400 mt-1">Taxas de {{ settings.platform_fee_percent }}% acumuladas</p>
         </div>
       </div>
 

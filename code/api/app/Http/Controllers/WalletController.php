@@ -194,12 +194,12 @@ class WalletController extends Controller
             return response()->json([]);
         }
 
-        $transactions = \App\Models\CoinTransaction::with('type')
+        $transactions = CoinTransaction::with('type')
             ->where('user_id', $user->id)
             ->orderBy('transaction_datetime', 'desc')
             ->get();
 
-        $purchases = \App\Models\CoinPurchase::where('user_id', $user->id)
+        $purchases = CoinPurchase::where('user_id', $user->id)
             ->get()->keyBy('coin_transaction_id');
 
         $result = $transactions->map(function ($tx) use ($purchases) {
