@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from "vue";
+import { ref, onMounted, computed } from "vue";
 import axios from "axios";
 import { useAuthStore } from "@/stores/auth";
 
@@ -24,12 +24,6 @@ const settings = ref({
 
 const userSearch = ref("");
 const txFilter = ref("all");
-const lastUpdated = ref(null);
-const isRefreshingStats = ref(false);
-const STATS_REFRESH_MS = 5000;
-let statsInterval = null;
-let isFetchingStats = false;
-let isUnmounted = false;
 
 const confirmModal = ref(null);
 const isActing = ref(false);
@@ -43,60 +37,13 @@ const showSuccess = (msg) => {
   setTimeout(() => (successMessage.value = ""), 3000);
 };
 
-const fetchStats = async (silent = false) => {
-  if (isFetchingStats) return;
-  isFetchingStats = true;
-  if (!silent) isRefreshingStats.value = true;
+const fetchStats = async () => {
   try {
     const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/stats`);
     stats.value = res.data;
-    lastUpdated.value = new Date();
   } catch (e) {
-    if (!silent) {
-      showError(e.response?.data?.error || "Erro ao carregar estatísticas.");
-    }
-  } finally {
-    isFetchingStats = false;
-    if (!silent) isRefreshingStats.value = false;
+    showError(e.response?.data?.error || "Erro ao carregar estatísticas.");
   }
-};
-
-const stopStatsPolling = () => {
-  if (statsInterval) {
-    clearInterval(statsInterval);
-    statsInterval = null;
-  }
-};
-
-const syncStatsPolling = () => {
-  stopStatsPolling();
-  if (!isUnmounted && activeTab.value === "stats" && !document.hidden) {
-    statsInterval = setInterval(() => {
-      fetchStats(true);
-    }, STATS_REFRESH_MS);
-  }
-};
-
-const handleVisibilityChange = () => {
-  if (document.hidden) {
-    stopStatsPolling();
-  } else if (activeTab.value === "stats") {
-    fetchStats(true);
-    syncStatsPolling();
-  }
-};
-
-const switchTab = async (tabId) => {
-  activeTab.value = tabId;
-  stopStatsPolling();
-  if (tabId === "stats") await fetchStats();
-  if (tabId === "users") await fetchUsers();
-  if (tabId === "settings") await fetchSettings();
-  if (tabId === "audit") {
-    await fetchTransactions();
-    await fetchAuditLogs();
-  }
-  syncStatsPolling();
 };
 
 const fetchUsers = async () => {
@@ -137,8 +84,12 @@ const fetchSettings = async () => {
   }
 };
 
-const askBan = (user) => { confirmModal.value = { type: "ban", user }; };
-const askUnban = (user) => { confirmModal.value = { type: "unban", user }; };
+const askBan = (user) => {
+  confirmModal.value = { type: "ban", user };
+};
+const askUnban = (user) => {
+  confirmModal.value = { type: "unban", user };
+};
 
 const cancelConfirm = () => {
   if (isActing.value) return;
@@ -161,7 +112,6 @@ const executeConfirm = async () => {
       showSuccess(`${user.name} foi desbanido.`);
     }
     await fetchUsers();
-    await fetchStats();
     await fetchAuditLogs();
     confirmModal.value = null;
   } catch (e) {
@@ -190,7 +140,6 @@ const saveSettings = async () => {
     showSuccess("Configurações atualizadas.");
     await fetchStats();
     await fetchAuditLogs();
-    await fetchStats();
   } catch (e) {
     const errors = e.response?.data?.errors;
     const firstValidationError = errors ? Object.values(errors)[0]?.[0] : null;
@@ -215,26 +164,60 @@ const filteredTransactions = computed(() => {
 
 const formatDate = (d) => new Date(d).toLocaleString("pt-PT");
 
-const isGuestEmail = (email) =>
-  typeof email === "string" && email.toLowerCase().endsWith("@guest.local");
+const actionMeta = {
+  ban_user: { label: "Banir utilizador", classes: "bg-rose-100 text-rose-800" },
+  unban_user: { label: "Desbanir utilizador", classes: "bg-emerald-100 text-emerald-800" },
+  update_settings: { label: "Configurações", classes: "bg-amber-100 text-amber-800" },
+};
 
-const isGuestUser = (user) =>
-  Boolean(user?.is_guest) || isGuestEmail(user?.email);
+const settingLabels = {
+  platform_fee_percent: { label: "Taxa", suffix: "%" },
+  coins_per_euro: { label: "Moedas/€", suffix: "" },
+  ranked_entry_fee: { label: "Entrada Ranked", suffix: " moedas" },
+  welcome_bonus: { label: "Bónus registo", suffix: " moedas" },
+  game_time_limit: { label: "Tempo jogo", suffix: "s" },
+};
+
+const getActionMeta = (action) =>
+  actionMeta[action] || { label: action, classes: "bg-slate-100 text-slate-700" };
+
+const formatTarget = (log) => {
+  if (log.target_type === "settings") return "Sistema";
+  if (log.target_type === "user") return `Utilizador #${log.target_id}`;
+  return `${log.target_type} #${log.target_id}`;
+};
+
+const formatDetails = (details) => {
+  if (!details) return [];
+  let obj = details;
+  if (typeof details === "string") {
+    try {
+      obj = JSON.parse(details);
+    } catch {
+      return [];
+    }
+  }
+  if (!obj || (Array.isArray(obj) && obj.length === 0)) return [];
+
+  if (obj.reason) {
+    return [{ key: "Motivo", value: obj.reason }];
+  }
+
+  return Object.entries(obj).map(([k, v]) => {
+    const meta = settingLabels[k];
+    return {
+      key: meta?.label || k,
+      value: `${v}${meta?.suffix || ""}`,
+    };
+  });
+};
 
 onMounted(async () => {
-  document.addEventListener("visibilitychange", handleVisibilityChange);
   await fetchStats();
-  syncStatsPolling();
   await fetchUsers();
   await fetchSettings();
   await fetchTransactions();
   await fetchAuditLogs();
-});
-
-onUnmounted(() => {
-  isUnmounted = true;
-  stopStatsPolling();
-  document.removeEventListener("visibilitychange", handleVisibilityChange);
 });
 </script>
 
@@ -266,7 +249,7 @@ onUnmounted(() => {
           { id: 'audit', label: 'Auditoria' },
         ]"
         :key="tab.id"
-        @click="switchTab(tab.id)"
+        @click="activeTab = tab.id"
         :class="activeTab === tab.id ? 'border-amber-600 text-amber-900 font-bold' : 'text-slate-500 hover:text-slate-700'"
         class="px-4 py-2 border-b-2 transition-colors whitespace-nowrap"
       >
@@ -280,37 +263,19 @@ onUnmounted(() => {
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Utilizadores</p>
           <p class="text-3xl font-bold text-amber-950">{{ stats.users.total }}</p>
-          <p class="text-xs text-slate-400 mt-1">
-            {{ stats.users.players }} jogadores · {{ stats.users.admins }} admins
-          </p>
-          <p v-if="stats.users.guests > 0" class="text-xs text-slate-400 mt-0.5">
-            {{ stats.users.guests }} convidados
-          </p>
-          <p v-if="stats.users.blocked > 0" class="text-xs text-rose-600 mt-1 font-semibold">
-            {{ stats.users.blocked }} banidos
-          </p>
+          <p class="text-xs text-slate-400 mt-1">{{ stats.users.players }} jogadores · {{ stats.users.admins }} admins</p>
+          <p v-if="stats.users.blocked > 0" class="text-xs text-rose-600 mt-1 font-semibold">{{ stats.users.blocked }} banidos</p>
         </div>
-
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Jogos</p>
           <p class="text-3xl font-bold text-amber-950">{{ stats.games.total }}</p>
-          <p class="text-xs text-slate-400 mt-1">
-            {{ stats.games.active }} ativos · {{ stats.games.finished }} terminados
-          </p>
-          <p v-if="stats.games.active > 0" class="text-xs text-slate-400 mt-0.5">
-            {{ stats.games.pending }} pendentes · {{ stats.games.playing }} em curso
-          </p>
-          <p v-if="stats.games.interrupted > 0" class="text-xs text-amber-700 mt-0.5 font-semibold">
-            {{ stats.games.interrupted }} interrompidos
-          </p>
+          <p class="text-xs text-slate-400 mt-1">{{ stats.games.active }} ativos · {{ stats.games.finished }} terminados</p>
         </div>
-
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Moedas em circulação</p>
           <p class="text-3xl font-bold text-amber-950">{{ stats.coins.in_circulation }}</p>
           <p class="text-xs text-slate-400 mt-1">Total na carteira dos users</p>
         </div>
-
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Receita da plataforma</p>
           <p class="text-3xl font-bold text-emerald-700">{{ stats.coins.platform_fee }}</p>
@@ -322,40 +287,20 @@ onUnmounted(() => {
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Transações totais</p>
           <p class="text-2xl font-bold text-amber-950">{{ stats.transactions.total }}</p>
-          <p class="text-xs text-slate-400 mt-1">
-            {{ stats.transactions.deposits_count }} depósitos · {{ stats.transactions.withdraws_count }} levantamentos · {{ stats.transactions.games_count }} de jogo
-            <template v-if="stats.transactions.other_count > 0"> · {{ stats.transactions.other_count }} outras</template>
-          </p>
         </div>
-
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Depósitos (€)</p>
           <p class="text-2xl font-bold text-emerald-700">{{ stats.transactions.deposits_euros }}€</p>
         </div>
-
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Levantamentos (€)</p>
           <p class="text-2xl font-bold text-rose-600">{{ stats.transactions.withdraws_euros }}€</p>
         </div>
       </div>
 
-      <div class="flex items-center gap-4 flex-wrap">
-        <button
-          @click="fetchStats(false)"
-          :disabled="isRefreshingStats"
-          class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold rounded-lg disabled:opacity-50"
-        >
-          {{ isRefreshingStats ? "A atualizar..." : "Atualizar" }}
-        </button>
-
-        <span class="text-xs text-emerald-700 font-medium">
-          ● Atualização automática ({{ STATS_REFRESH_MS / 1000 }}s)
-        </span>
-
-        <span v-if="lastUpdated" class="text-xs text-slate-400">
-          Atualizado: {{ formatDate(lastUpdated) }}
-        </span>
-      </div>
+      <button @click="fetchStats" class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold rounded-lg">
+        Atualizar
+      </button>
     </div>
 
     <!-- UTILIZADORES -->
@@ -391,32 +336,14 @@ onUnmounted(() => {
             <tr v-for="u in users" :key="u.id" class="border-t hover:bg-slate-50">
               <td class="py-2 px-4 font-mono text-xs">{{ u.id }}</td>
               <td class="px-4 font-medium">{{ u.name }}</td>
-              <td class="px-4 text-xs text-slate-600">
-                <span v-if="isGuestUser(u)" class="italic text-slate-400">Sem email</span>
-                <span v-else>{{ u.email || "—" }}</span>
-              </td>
+              <td class="px-4 text-xs text-slate-600">{{ u.email }}</td>
               <td class="px-4">
-                <span
-                  :class="
-                    u.type === 'A'
-                      ? 'bg-red-100 text-red-800'
-                      : isGuestUser(u)
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-blue-100 text-blue-800'
-                  "
-                  class="text-xs font-bold px-2 py-0.5 rounded"
-                >
-                  {{ u.type === "A" ? "Admin" : isGuestUser(u) ? "Convidado" : "Player" }}
+                <span :class="u.type === 'A' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'" class="text-xs font-bold px-2 py-0.5 rounded">
+                  {{ u.type === "A" ? "Admin" : "Player" }}
                 </span>
               </td>
-              <td class="px-4 text-right font-mono">
-                <span v-if="isGuestUser(u)" class="text-slate-400">—</span>
-                <span v-else>{{ u.coins_balance }}</span>
-              </td>
-              <td class="px-4 text-right font-mono text-xs">
-                <span v-if="isGuestUser(u)" class="text-slate-400">—</span>
-                <span v-else>{{ u.rank_points }}</span>
-              </td>
+              <td class="px-4 text-right font-mono">{{ u.coins_balance }}</td>
+              <td class="px-4 text-right font-mono text-xs">{{ u.rank_points }}</td>
               <td class="px-4 text-center">
                 <span :class="u.blocked ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'" class="text-xs font-bold px-2 py-0.5 rounded">
                   {{ u.blocked ? "Banido" : "Ativo" }}
@@ -439,12 +366,15 @@ onUnmounted(() => {
     <!-- CONFIGURAÇÕES -->
     <div v-if="activeTab === 'settings'" class="bg-white p-6 rounded-xl border shadow-sm space-y-4 max-w-xl">
       <h2 class="font-bold text-slate-800">Configurações do sistema</h2>
+      <p class="text-xs text-slate-500">
+        Alterações são registadas em <code class="font-mono">audit_logs</code> e aplicadas de imediato.
+      </p>
 
       <div class="space-y-3">
         <div>
           <label class="text-xs font-semibold text-slate-700">Taxa da plataforma (%)</label>
-          <input v-model="settings.platform_fee_percent" type="number" min="0" max="50" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-lg text-sm" />
-          <p class="text-xs text-slate-400 mt-1">Percentagem retida em cada depósito e levantamento</p>
+          <input v-model="settings.platform_fee_percent" type="number" min="0" max="50" step="0.1" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-lg text-sm" />
+          <p class="text-xs text-slate-400 mt-1">Percentagem retida em cada depósito e levantamento (0% a 50%)</p>
         </div>
 
         <div>
@@ -465,6 +395,7 @@ onUnmounted(() => {
         <div>
           <label class="text-xs font-semibold text-slate-700">Tempo por jogador (segundos)</label>
           <input v-model="settings.game_time_limit" type="number" min="10" max="3600" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-lg text-sm" />
+          <p class="text-xs text-slate-400 mt-1">Usa 30s para testar timeout na demo</p>
         </div>
       </div>
 
@@ -512,8 +443,7 @@ onUnmounted(() => {
                 <td class="py-2 px-4 text-xs whitespace-nowrap">{{ formatDate(t.datetime) }}</td>
                 <td class="px-4">
                   <div class="text-xs font-medium">{{ t.user }}</div>
-                  <div v-if="t.email && !isGuestEmail(t.email)" class="text-xs text-slate-400">{{ t.email }}</div>
-                  <div v-else-if="isGuestEmail(t.email)" class="text-xs italic text-slate-400">Sem email</div>
+                  <div class="text-xs text-slate-400">{{ t.email }}</div>
                 </td>
                 <td class="px-4 text-xs">
                   <span :class="t.coins > 0 ? 'text-emerald-700' : 'text-rose-700'" class="font-semibold">
@@ -523,7 +453,7 @@ onUnmounted(() => {
                 <td class="px-4 text-right font-mono font-bold" :class="t.coins > 0 ? 'text-emerald-600' : 'text-rose-600'">
                   {{ t.coins > 0 ? "+" : "" }}{{ t.coins }}
                 </td>
-                <td class="px-4 text-right font-mono text-xs">{{ t.euros != null ? t.euros + "€" : "-" }}</td>
+                <td class="px-4 text-right font-mono text-xs">{{ t.euros ?? "-" }}€</td>
                 <td class="px-4 text-xs">{{ t.method ?? "-" }}</td>
                 <td class="px-4 font-mono text-xs">{{ t.reference ?? "-" }}</td>
               </tr>
@@ -541,11 +471,11 @@ onUnmounted(() => {
           <p class="text-xs text-slate-500">Registo de quem fez o quê (audit ledger)</p>
         </div>
 
-        <div class="overflow-x-auto max-h-80">
+        <div class="overflow-x-auto max-h-96">
           <table class="w-full text-sm">
             <thead class="bg-slate-50 text-xs text-slate-500 uppercase sticky top-0">
               <tr>
-                <th class="text-left py-2 px-4">Data</th>
+                <th class="text-left py-2.5 px-4">Data</th>
                 <th class="text-left px-4">Admin</th>
                 <th class="text-left px-4">Ação</th>
                 <th class="text-left px-4">Alvo</th>
@@ -553,19 +483,42 @@ onUnmounted(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="log in auditLogs" :key="log.id" class="border-t hover:bg-slate-50">
-                <td class="py-2 px-4 text-xs whitespace-nowrap">{{ formatDate(log.created_at) }}</td>
-                <td class="px-4 text-xs font-medium">{{ log.admin?.name ?? "N/A" }}</td>
-                <td class="px-4">
-                  <span class="text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">{{ log.action }}</span>
+              <tr v-for="log in auditLogs" :key="log.id" class="border-t hover:bg-slate-50 align-top">
+                <td class="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
+                  {{ formatDate(log.created_at) }}
                 </td>
-                <td class="px-4 text-xs">{{ log.target_type }}#{{ log.target_id }}</td>
-                <td class="px-4 font-mono text-xs text-slate-500 max-w-xs truncate">
-                  {{ log.details ? JSON.stringify(log.details) : "-" }}
+                <td class="py-3 px-4 text-xs font-medium text-slate-800 whitespace-nowrap">
+                  {{ log.admin?.name ?? "N/A" }}
+                </td>
+                <td class="py-3 px-4 whitespace-nowrap">
+                  <span
+                    :class="getActionMeta(log.action).classes"
+                    class="text-xs font-bold px-2.5 py-1 rounded-full"
+                  >
+                    {{ getActionMeta(log.action).label }}
+                  </span>
+                </td>
+                <td class="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
+                  {{ formatTarget(log) }}
+                </td>
+                <td class="py-3 px-4 text-xs">
+                  <div v-if="formatDetails(log.details).length" class="flex flex-wrap gap-1.5">
+                    <span
+                      v-for="item in formatDetails(log.details)"
+                      :key="item.key"
+                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700"
+                    >
+                      <span class="font-semibold">{{ item.key }}:</span>
+                      <span class="font-mono">{{ item.value }}</span>
+                    </span>
+                  </div>
+                  <span v-else class="text-slate-400 italic">Sem detalhes</span>
                 </td>
               </tr>
               <tr v-if="auditLogs.length === 0">
-                <td colspan="5" class="py-6 text-center text-slate-400 text-sm">Nenhuma ação registada ainda.</td>
+                <td colspan="5" class="py-6 text-center text-slate-400 text-sm">
+                  Nenhuma ação registada ainda.
+                </td>
               </tr>
             </tbody>
           </table>
