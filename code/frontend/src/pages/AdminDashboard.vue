@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, computed } from "vue";
+import { ref, onMounted, onUnmounted, computed } from "vue";
 import axios from "axios";
 import { useAuthStore } from "@/stores/auth";
 
@@ -24,6 +24,12 @@ const settings = ref({
 
 const userSearch = ref("");
 const txFilter = ref("all");
+const lastUpdated = ref(null);
+const isRefreshingStats = ref(false);
+const STATS_REFRESH_MS = 5000;
+let statsInterval = null;
+let isFetchingStats = false;
+let isUnmounted = false;
 
 const confirmModal = ref(null);
 const isActing = ref(false);
@@ -37,13 +43,60 @@ const showSuccess = (msg) => {
   setTimeout(() => (successMessage.value = ""), 3000);
 };
 
-const fetchStats = async () => {
+const fetchStats = async (silent = false) => {
+  if (isFetchingStats) return;
+  isFetchingStats = true;
+  if (!silent) isRefreshingStats.value = true;
   try {
     const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/stats`);
     stats.value = res.data;
+    lastUpdated.value = new Date();
   } catch (e) {
-    showError(e.response?.data?.error || "Erro ao carregar estatísticas.");
+    if (!silent) {
+      showError(e.response?.data?.error || "Erro ao carregar estatísticas.");
+    }
+  } finally {
+    isFetchingStats = false;
+    if (!silent) isRefreshingStats.value = false;
   }
+};
+
+const stopStatsPolling = () => {
+  if (statsInterval) {
+    clearInterval(statsInterval);
+    statsInterval = null;
+  }
+};
+
+const syncStatsPolling = () => {
+  stopStatsPolling();
+  if (!isUnmounted && activeTab.value === "stats" && !document.hidden) {
+    statsInterval = setInterval(() => {
+      fetchStats(true);
+    }, STATS_REFRESH_MS);
+  }
+};
+
+const handleVisibilityChange = () => {
+  if (document.hidden) {
+    stopStatsPolling();
+  } else if (activeTab.value === "stats") {
+    fetchStats(true);
+    syncStatsPolling();
+  }
+};
+
+const switchTab = async (tabId) => {
+  activeTab.value = tabId;
+  stopStatsPolling();
+  if (tabId === "stats") await fetchStats();
+  if (tabId === "users") await fetchUsers();
+  if (tabId === "settings") await fetchSettings();
+  if (tabId === "audit") {
+    await fetchTransactions();
+    await fetchAuditLogs();
+  }
+  syncStatsPolling();
 };
 
 const fetchUsers = async () => {
@@ -108,6 +161,7 @@ const executeConfirm = async () => {
       showSuccess(`${user.name} foi desbanido.`);
     }
     await fetchUsers();
+    await fetchStats();
     await fetchAuditLogs();
     confirmModal.value = null;
   } catch (e) {
@@ -129,6 +183,7 @@ const saveSettings = async () => {
     });
     showSuccess("Configurações atualizadas.");
     await fetchAuditLogs();
+    await fetchStats();
   } catch (e) {
     showError(e.response?.data?.error || "Erro ao guardar.");
   } finally {
@@ -147,11 +202,19 @@ const filteredTransactions = computed(() => {
 const formatDate = (d) => new Date(d).toLocaleString("pt-PT");
 
 onMounted(async () => {
+  document.addEventListener("visibilitychange", handleVisibilityChange);
   await fetchStats();
+  syncStatsPolling();
   await fetchUsers();
   await fetchSettings();
   await fetchTransactions();
   await fetchAuditLogs();
+});
+
+onUnmounted(() => {
+  isUnmounted = true;
+  stopStatsPolling();
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
 });
 </script>
 
@@ -183,7 +246,7 @@ onMounted(async () => {
           { id: 'audit', label: 'Auditoria' },
         ]"
         :key="tab.id"
-        @click="activeTab = tab.id"
+        @click="switchTab(tab.id)"
         :class="activeTab === tab.id ? 'border-amber-600 text-amber-900 font-bold' : 'text-slate-500 hover:text-slate-700'"
         class="px-4 py-2 border-b-2 transition-colors whitespace-nowrap"
       >
@@ -197,23 +260,43 @@ onMounted(async () => {
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Utilizadores</p>
           <p class="text-3xl font-bold text-amber-950">{{ stats.users.total }}</p>
-          <p class="text-xs text-slate-400 mt-1">{{ stats.users.players }} jogadores · {{ stats.users.admins }} admins</p>
-          <p v-if="stats.users.blocked > 0" class="text-xs text-rose-600 mt-1 font-semibold">{{ stats.users.blocked }} banidos</p>
+          <p class="text-xs text-slate-400 mt-1">
+            {{ stats.users.players }} jogadores · {{ stats.users.admins }} admins
+          </p>
+          <p v-if="stats.users.guests > 0" class="text-xs text-slate-400 mt-0.5">
+            {{ stats.users.guests }} convidados
+          </p>
+          <p v-if="stats.users.blocked > 0" class="text-xs text-rose-600 mt-1 font-semibold">
+            {{ stats.users.blocked }} banidos
+          </p>
         </div>
+
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Jogos</p>
           <p class="text-3xl font-bold text-amber-950">{{ stats.games.total }}</p>
-          <p class="text-xs text-slate-400 mt-1">{{ stats.games.active }} ativos · {{ stats.games.finished }} terminados</p>
+          <p class="text-xs text-slate-400 mt-1">
+            {{ stats.games.active }} ativos · {{ stats.games.finished }} terminados
+          </p>
+          <p v-if="stats.games.active > 0" class="text-xs text-slate-400 mt-0.5">
+            {{ stats.games.pending }} pendentes · {{ stats.games.playing }} em curso
+          </p>
+          <p v-if="stats.games.interrupted > 0" class="text-xs text-amber-700 mt-0.5 font-semibold">
+            {{ stats.games.interrupted }} interrompidos
+          </p>
         </div>
+
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Moedas em circulação</p>
           <p class="text-3xl font-bold text-amber-950">{{ stats.coins.in_circulation }}</p>
           <p class="text-xs text-slate-400 mt-1">Total na carteira dos users</p>
         </div>
+
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Receita da plataforma</p>
           <p class="text-3xl font-bold text-emerald-700">{{ stats.coins.platform_fee }}</p>
-          <p class="text-xs text-slate-400 mt-1">Taxas de 10% acumuladas</p>
+          <p class="text-xs text-slate-400 mt-1">
+            Taxas acumuladas (taxa atual: {{ stats.coins.fee_percent }}%)
+          </p>
         </div>
       </div>
 
@@ -221,20 +304,40 @@ onMounted(async () => {
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Transações totais</p>
           <p class="text-2xl font-bold text-amber-950">{{ stats.transactions.total }}</p>
+          <p class="text-xs text-slate-400 mt-1">
+            {{ stats.transactions.deposits_count }} depósitos · {{ stats.transactions.withdraws_count }} levantamentos · {{ stats.transactions.games_count }} de jogo
+            <template v-if="stats.transactions.other_count > 0"> · {{ stats.transactions.other_count }} outras</template>
+          </p>
         </div>
+
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Depósitos (€)</p>
           <p class="text-2xl font-bold text-emerald-700">{{ stats.transactions.deposits_euros }}€</p>
         </div>
+
         <div class="bg-white p-5 rounded-xl border shadow-sm">
           <p class="text-xs text-slate-500 uppercase">Levantamentos (€)</p>
           <p class="text-2xl font-bold text-rose-600">{{ stats.transactions.withdraws_euros }}€</p>
         </div>
       </div>
 
-      <button @click="fetchStats" class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold rounded-lg">
-        Atualizar
-      </button>
+      <div class="flex items-center gap-4 flex-wrap">
+        <button
+          @click="fetchStats(false)"
+          :disabled="isRefreshingStats"
+          class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold rounded-lg disabled:opacity-50"
+        >
+          {{ isRefreshingStats ? "A atualizar..." : "Atualizar" }}
+        </button>
+
+        <span class="text-xs text-emerald-700 font-medium">
+          ● Atualização automática ({{ STATS_REFRESH_MS / 1000 }}s)
+        </span>
+
+        <span v-if="lastUpdated" class="text-xs text-slate-400">
+          Atualizado: {{ formatDate(lastUpdated) }}
+        </span>
+      </div>
     </div>
 
     <!-- UTILIZADORES -->
@@ -300,9 +403,6 @@ onMounted(async () => {
     <!-- CONFIGURAÇÕES -->
     <div v-if="activeTab === 'settings'" class="bg-white p-6 rounded-xl border shadow-sm space-y-4 max-w-xl">
       <h2 class="font-bold text-slate-800">Configurações do sistema</h2>
-      <p class="text-xs text-slate-500">
-        Alterações são registadas em <code class="font-mono">audit_logs</code> e aplicadas de imediato.
-      </p>
 
       <div class="space-y-3">
         <div>
@@ -329,7 +429,6 @@ onMounted(async () => {
         <div>
           <label class="text-xs font-semibold text-slate-700">Tempo por jogador (segundos)</label>
           <input v-model="settings.game_time_limit" type="number" min="10" max="3600" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-lg text-sm" />
-          <p class="text-xs text-slate-400 mt-1">Usa 30s para testar timeout na demo</p>
         </div>
       </div>
 
@@ -387,7 +486,7 @@ onMounted(async () => {
                 <td class="px-4 text-right font-mono font-bold" :class="t.coins > 0 ? 'text-emerald-600' : 'text-rose-600'">
                   {{ t.coins > 0 ? "+" : "" }}{{ t.coins }}
                 </td>
-                <td class="px-4 text-right font-mono text-xs">{{ t.euros ?? "-" }}€</td>
+                <td class="px-4 text-right font-mono text-xs">{{ t.euros != null ? t.euros + "€" : "-" }}</td>
                 <td class="px-4 text-xs">{{ t.method ?? "-" }}</td>
                 <td class="px-4 font-mono text-xs">{{ t.reference ?? "-" }}</td>
               </tr>

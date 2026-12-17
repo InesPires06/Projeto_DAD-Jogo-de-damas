@@ -14,6 +14,7 @@ class CoinPurchase extends Model
     {
         return [
             'purchase_datetime' => 'datetime',
+            'custom' => 'array',
         ];
     }
 
