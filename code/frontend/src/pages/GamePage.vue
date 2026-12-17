@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { io } from "socket.io-client";
@@ -27,6 +27,7 @@ const gameWinner = ref(null);
 const errorMessage = ref("");
 const showResignModal = ref(false);
 const gameStatus = ref("Pending");
+const isLoading = ref(true);
 
 const drawOffered = ref(false);
 const drawOfferReceived = ref(false);
@@ -38,6 +39,22 @@ let timerInterval = null;
 
 const isBotGame = ref(false);
 const botThinking = ref(false);
+
+const isWaitingForOpponent = computed(() => {
+  return !isLoading.value && gameStatus.value === "Pending" && !isBotGame.value;
+});
+
+const canMovePieces = computed(() => {
+  return (
+    !isLoading.value &&
+    !isSpectator.value &&
+    !isWaitingForOpponent.value &&
+    gameStatus.value === "Playing" &&
+    !gameWinner.value &&
+    !botThinking.value &&
+    myRole.value === currentTurn.value
+  );
+});
 
 const showError = (msg) => {
   errorMessage.value = msg;
@@ -56,6 +73,8 @@ const formatTime = (sec) => {
 };
 
 const checkTimeout = async () => {
+  if (gameStatus.value !== "Playing") return;
+
   try {
     const res = await axios.post(
       `${import.meta.env.VITE_API_URL}/api/games/${gameId}/check-timeout`
@@ -76,8 +95,8 @@ const checkTimeout = async () => {
 const startCountdown = (lastMoveAt) => {
   if (timerInterval) clearInterval(timerInterval);
 
-  // FIX: se não há last_move_at ou o jogo terminou, o timer não arranca
-  if (!lastMoveAt || gameStatus.value === "Ended") {
+  // Só arranca quando o jogo está a decorrer e já houve o 1.º movimento
+  if (!lastMoveAt || gameStatus.value !== "Playing") {
     return;
   }
 
@@ -164,10 +183,17 @@ const fetchGame = async () => {
     }
   } catch (error) {
     console.error("Erro ao carregar jogo:", error);
+  } finally {
+    isLoading.value = false;
   }
 };
 
 const fetchValidMoves = async (row, col) => {
+  if (!canMovePieces.value) {
+    validMoves.value = [];
+    return;
+  }
+
   try {
     const response = await axios.post(
       `${import.meta.env.VITE_API_URL}/api/games/${gameId}/valid-moves`,
@@ -180,7 +206,10 @@ const fetchValidMoves = async (row, col) => {
 };
 
 const onPieceSelected = (pos) => {
-  if (isSpectator.value) return;
+  if (!canMovePieces.value) {
+    validMoves.value = [];
+    return;
+  }
   if (pos.row === null) {
     validMoves.value = [];
   } else {
@@ -189,7 +218,10 @@ const onPieceSelected = (pos) => {
 };
 
 const handleMove = async (from, to) => {
-  if (isSpectator.value) return;
+  if (!canMovePieces.value) {
+    validMoves.value = [];
+    return;
+  }
   validMoves.value = [];
 
   try {
@@ -314,8 +346,12 @@ onMounted(() => {
   });
 
   socket.on("game_started", (data) => {
-    playerBlack.value.name = data.player2_name;
-    gameStatus.value = "Playing";
+    if (data.player2_name) playerBlack.value.name = data.player2_name;
+    gameStatus.value = data.status || "Playing";
+    if (data.board_state) boardState.value = data.board_state;
+    if (data.current_turn !== undefined)
+      currentTurn.value = data.current_turn === 1 ? "white" : "black";
+    validMoves.value = [];
 
     if (data.time_left_p1 !== undefined) timeLeftP1.value = Math.floor(data.time_left_p1);
     if (data.time_left_p2 !== undefined) timeLeftP2.value = Math.floor(data.time_left_p2);
@@ -486,9 +522,20 @@ const animateBotMove = async (startBoard, botMove, finalBoard) => {
           >Partida #{{ gameId }}</span
         >
         <span
-          class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800"
+          class="text-xs font-semibold px-2.5 py-1 rounded-full"
+          :class="
+            isWaitingForOpponent
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-emerald-100 text-emerald-800'
+          "
         >
-          {{ isSpectator ? "A assistir" : "Em Direto" }}
+          {{
+            isSpectator
+              ? "A assistir"
+              : isWaitingForOpponent
+              ? "À espera de adversário"
+              : "Em Direto"
+          }}
         </span>
       </div>
       <div
@@ -549,16 +596,37 @@ const animateBotMove = async (startBoard, botMove, finalBoard) => {
       </div>
 
       <div class="lg:col-span-2 flex justify-center">
-        <GameBoard
-          :board="boardState"
-          :is-spectator="isSpectator"
-          :current-turn="currentTurn"
-          :my-role="myRole"
-          :valid-moves="validMoves"
-          :is-game-over="!!gameWinner"
-          @move="handleMove"
-          @piece-selected="onPieceSelected"
-        />
+        <div class="relative w-full flex justify-center">
+          <div
+            class="w-full flex justify-center"
+            :class="{
+              'pointer-events-none select-none': !canMovePieces,
+              'opacity-60': isWaitingForOpponent,
+            }"
+          >
+            <GameBoard
+              :board="boardState"
+              :is-spectator="isSpectator || isWaitingForOpponent"
+              :current-turn="currentTurn"
+              :my-role="myRole"
+              :valid-moves="validMoves"
+              :is-game-over="!!gameWinner"
+              @move="handleMove"
+              @piece-selected="onPieceSelected"
+            />
+          </div>
+
+          <div
+            v-if="isWaitingForOpponent"
+            class="absolute inset-0 flex items-center justify-center rounded-xl bg-black/35"
+          >
+            <div
+              class="bg-slate-900/90 text-white px-5 py-3 rounded-xl text-sm font-semibold shadow-lg text-center mx-4"
+            >
+              ⏳ A aguardar que outro jogador entre...
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="lg:col-span-1 bg-white p-4 rounded-xl border shadow-sm space-y-4">
