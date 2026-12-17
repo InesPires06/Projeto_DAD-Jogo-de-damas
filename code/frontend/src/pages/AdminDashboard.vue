@@ -215,6 +215,12 @@ const filteredTransactions = computed(() => {
 
 const formatDate = (d) => new Date(d).toLocaleString("pt-PT");
 
+const isGuestEmail = (email) =>
+  typeof email === "string" && email.toLowerCase().endsWith("@guest.local");
+
+const isGuestUser = (user) =>
+  Boolean(user?.is_guest) || isGuestEmail(user?.email);
+
 onMounted(async () => {
   document.addEventListener("visibilitychange", handleVisibilityChange);
   await fetchStats();
@@ -385,14 +391,32 @@ onUnmounted(() => {
             <tr v-for="u in users" :key="u.id" class="border-t hover:bg-slate-50">
               <td class="py-2 px-4 font-mono text-xs">{{ u.id }}</td>
               <td class="px-4 font-medium">{{ u.name }}</td>
-              <td class="px-4 text-xs text-slate-600">{{ u.email }}</td>
+              <td class="px-4 text-xs text-slate-600">
+                <span v-if="isGuestUser(u)" class="italic text-slate-400">Sem email</span>
+                <span v-else>{{ u.email || "—" }}</span>
+              </td>
               <td class="px-4">
-                <span :class="u.type === 'A' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'" class="text-xs font-bold px-2 py-0.5 rounded">
-                  {{ u.type === "A" ? "Admin" : "Player" }}
+                <span
+                  :class="
+                    u.type === 'A'
+                      ? 'bg-red-100 text-red-800'
+                      : isGuestUser(u)
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-blue-100 text-blue-800'
+                  "
+                  class="text-xs font-bold px-2 py-0.5 rounded"
+                >
+                  {{ u.type === "A" ? "Admin" : isGuestUser(u) ? "Convidado" : "Player" }}
                 </span>
               </td>
-              <td class="px-4 text-right font-mono">{{ u.coins_balance }}</td>
-              <td class="px-4 text-right font-mono text-xs">{{ u.rank_points }}</td>
+              <td class="px-4 text-right font-mono">
+                <span v-if="isGuestUser(u)" class="text-slate-400">—</span>
+                <span v-else>{{ u.coins_balance }}</span>
+              </td>
+              <td class="px-4 text-right font-mono text-xs">
+                <span v-if="isGuestUser(u)" class="text-slate-400">—</span>
+                <span v-else>{{ u.rank_points }}</span>
+              </td>
               <td class="px-4 text-center">
                 <span :class="u.blocked ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'" class="text-xs font-bold px-2 py-0.5 rounded">
                   {{ u.blocked ? "Banido" : "Ativo" }}
@@ -488,7 +512,8 @@ onUnmounted(() => {
                 <td class="py-2 px-4 text-xs whitespace-nowrap">{{ formatDate(t.datetime) }}</td>
                 <td class="px-4">
                   <div class="text-xs font-medium">{{ t.user }}</div>
-                  <div class="text-xs text-slate-400">{{ t.email }}</div>
+                  <div v-if="t.email && !isGuestEmail(t.email)" class="text-xs text-slate-400">{{ t.email }}</div>
+                  <div v-else-if="isGuestEmail(t.email)" class="text-xs italic text-slate-400">Sem email</div>
                 </td>
                 <td class="px-4 text-xs">
                   <span :class="t.coins > 0 ? 'text-emerald-700' : 'text-rose-700'" class="font-semibold">
