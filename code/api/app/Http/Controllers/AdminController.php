@@ -161,22 +161,6 @@ class AdminController extends Controller
                 'blocked' => $blockedUsers,
             ],
             'games' => [
-                'total' => $totalGames,
-                'active' => $activeGames,
-                'finished' => $finishedGames,
-            ],
-            'coins' => [
-                'in_circulation' => $totalCoins,
-                'platform_fee' => round($platformFeeCoins),
-            ],
-            'transactions' => [
-                'total' => $totalTransactions,
-                'deposits_euros' => $totalDepositsEuros,
-                'admins'  => $totalAdmins,
-                'guests'  => $totalGuests,
-                'blocked' => $blockedUsers,
-            ],
-            'games' => [
                 'total'       => $totalGames,
                 'active'      => $activeGames,
                 'pending'     => $pendingGames,
