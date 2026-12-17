@@ -32,11 +32,19 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Settings route
     Route::get('/settings', function () {
+        $defaults = [
+            'coins_per_euro' => 10,
+            'platform_fee_percent' => 10,
+            'ranked_entry_fee' => 5,
+            'welcome_bonus' => 50,
+        ];
+        $saved = Setting::whereIn('key', array_keys($defaults))->pluck('value', 'key');
+
         return response()->json([
-            'coins_per_euro' => (int) (Setting::where('key', 'coins_per_euro')->value('value') ?: 10),
-            'platform_fee_percent' => (float) (Setting::where('key', 'platform_fee_percent')->value('value') ?: 10),
-            'ranked_entry_fee' => (int) (Setting::where('key', 'ranked_entry_fee')->value('value') ?: 5),
-            'welcome_bonus' => (int) (Setting::where('key', 'welcome_bonus')->value('value') ?: 50),
+            'coins_per_euro'       => (int) ($saved['coins_per_euro'] ?? $defaults['coins_per_euro']),
+            'platform_fee_percent' => (float) ($saved['platform_fee_percent'] ?? $defaults['platform_fee_percent']),
+            'ranked_entry_fee'     => (int) ($saved['ranked_entry_fee'] ?? $defaults['ranked_entry_fee']),
+            'welcome_bonus'        => (int) ($saved['welcome_bonus'] ?? $defaults['welcome_bonus']),
         ]);
     });
 

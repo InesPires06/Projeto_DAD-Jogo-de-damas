@@ -63,8 +63,11 @@ class WalletController extends Controller
             ], 422);
         }
 
-        $feePercent = (float) (Setting::where('key', 'platform_fee_percent')->value('value') ?? 10.0);
-        $coinsPerEuro = (int) (Setting::where('key', 'coins_per_euro')->value('value') ?? 10);
+        $rawFee = Setting::where('key', 'platform_fee_percent')->value('value');
+        $feePercent = ($rawFee !== null && $rawFee !== '') ? (float) $rawFee : 10.0;
+
+        $rawRate = Setting::where('key', 'coins_per_euro')->value('value');
+        $coinsPerEuro = ($rawRate !== null && $rawRate !== '') ? (int) $rawRate : 10;
 
         $euros = $validated['value'];
         $totalCoins = $euros * $coinsPerEuro;
@@ -87,6 +90,11 @@ class WalletController extends Controller
             'payment_type' => $validated['type'],
             'payment_reference' => $validated['reference'],
             'purchase_datetime' => now(),
+            'custom' => [
+                'fee_coins' => $feeCoins,
+                'fee_percent' => $feePercent,
+                'coins_per_euro' => $coinsPerEuro,
+            ],
         ]);
 
         $user->coins_balance += $netCoins;
@@ -136,8 +144,11 @@ class WalletController extends Controller
 
         $validated = $validator->validated();
 
-        $feePercent = (float) (Setting::where('key', 'platform_fee_percent')->value('value') ?? 10.0);
-        $coinsPerEuro = (int) (Setting::where('key', 'coins_per_euro')->value('value') ?? 10);
+        $rawFee = Setting::where('key', 'platform_fee_percent')->value('value');
+        $feePercent = ($rawFee !== null && $rawFee !== '') ? (float) $rawFee : 10.0;
+
+        $rawRate = Setting::where('key', 'coins_per_euro')->value('value');
+        $coinsPerEuro = ($rawRate !== null && $rawRate !== '') ? (int) $rawRate : 10;
 
         $euros = $validated['value'];
         $totalCoins = $euros * $coinsPerEuro;
@@ -172,6 +183,11 @@ class WalletController extends Controller
             'payment_type' => $validated['type'],
             'payment_reference' => $validated['reference'],
             'purchase_datetime' => now(),
+            'custom' => [
+                'fee_coins' => $feeCoins,
+                'fee_percent' => $feePercent,
+                'coins_per_euro' => $coinsPerEuro,
+            ],
         ]);
 
         $user->coins_balance -= $totalToDeduct;

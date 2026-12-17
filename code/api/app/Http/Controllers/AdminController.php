@@ -100,6 +100,58 @@ class AdminController extends Controller
         $coinsPerEuro = (int) (Setting::where('key', 'coins_per_euro')->value('value') ?? 10);
         $feePercent = (float) (Setting::where('key', 'platform_fee_percent')->value('value') ?? 10.0);
         $platformFeeCoins = ($totalDepositsEuros + $totalWithdrawsEuros) * $coinsPerEuro * ($feePercent / 100);
+        $totalUsers   = User::count();
+        $totalPlayers = User::where('type', 'P')->count();
+        $totalAdmins  = User::where('type', 'A')->count();
+        $totalGuests  = User::where('is_guest', true)->count();
+        $blockedUsers = User::where('blocked', true)->count();
+
+        $gamesByStatus = Game::selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $pendingGames     = (int) ($gamesByStatus['Pending'] ?? 0);
+        $playingGames     = (int) ($gamesByStatus['Playing'] ?? 0);
+        $finishedGames    = (int) ($gamesByStatus['Ended'] ?? 0);
+        $interruptedGames = (int) ($gamesByStatus['Interrupted'] ?? 0);
+        $activeGames      = $pendingGames + $playingGames;
+        $totalGames       = (int) $gamesByStatus->sum();
+
+        $totalCoins = (int) User::sum('coins_balance');
+
+        $rawFee = Setting::where('key', 'platform_fee_percent')->value('value');
+        $feePercent = ($rawFee !== null && $rawFee !== '') ? (float) $rawFee : 10.0;
+
+        $rawRate = Setting::where('key', 'coins_per_euro')->value('value');
+        $coinsPerEuro = ($rawRate !== null && $rawRate !== '') ? (int) $rawRate : 10;
+
+        $purchases = CoinPurchase::all(['type', 'euros', 'custom']);
+        $totalDepositsEuros  = round((float) $purchases->where('type', 'deposit')->sum('euros'), 2);
+        $totalWithdrawsEuros = round((float) $purchases->where('type', 'withdraw')->sum('euros'), 2);
+
+        $platformFeeCoins = (int) $purchases->sum(function ($p) use ($coinsPerEuro, $feePercent) {
+            if (is_array($p->custom) && isset($p->custom['fee_coins'])) {
+                return (int) $p->custom['fee_coins'];
+            }
+            // Fallback para registos antigos sem snapshot da taxa em `custom`
+            return (int) round(((float) $p->euros) * $coinsPerEuro * ($feePercent / 100));
+        });
+
+        $txByType = CoinTransaction::join(
+            'coin_transaction_types',
+            'coin_transactions.coin_transaction_type_id',
+            '=',
+            'coin_transaction_types.id'
+        )
+            ->selectRaw('coin_transaction_types.name, count(*) as total')
+            ->groupBy('coin_transaction_types.name')
+            ->pluck('total', 'name');
+
+        $totalTransactions = (int) $txByType->sum();
+        $depositsCount     = (int) ($txByType['Coin purchase'] ?? 0);
+        $withdrawsCount    = (int) ($txByType['Withdraw'] ?? 0);
+        $gameTxCount       = (int) (($txByType['Game fee'] ?? 0) + ($txByType['Game payout'] ?? 0));
+        $otherTxCount      = $totalTransactions - $depositsCount - $withdrawsCount - $gameTxCount;
 
         return response()->json([
             'users' => [
@@ -120,6 +172,31 @@ class AdminController extends Controller
             'transactions' => [
                 'total' => $totalTransactions,
                 'deposits_euros' => $totalDepositsEuros,
+                'admins'  => $totalAdmins,
+                'guests'  => $totalGuests,
+                'blocked' => $blockedUsers,
+            ],
+            'games' => [
+                'total'       => $totalGames,
+                'active'      => $activeGames,
+                'pending'     => $pendingGames,
+                'playing'     => $playingGames,
+                'finished'    => $finishedGames,
+                'interrupted' => $interruptedGames,
+            ],
+            'coins' => [
+                'in_circulation' => $totalCoins,
+                'platform_fee'   => $platformFeeCoins,
+                'fee_percent'    => $feePercent,
+                'coins_per_euro' => $coinsPerEuro,
+            ],
+            'transactions' => [
+                'total'           => $totalTransactions,
+                'deposits_count'  => $depositsCount,
+                'withdraws_count' => $withdrawsCount,
+                'games_count'     => $gameTxCount,
+                'other_count'     => $otherTxCount,
+                'deposits_euros'  => $totalDepositsEuros,
                 'withdraws_euros' => $totalWithdrawsEuros,
             ],
         ], 200);
