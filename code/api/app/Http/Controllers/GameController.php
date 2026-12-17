@@ -143,6 +143,8 @@ class GameController extends Controller
         try {
             Http::post('http://localhost:3000/broadcast-move', [
                 'gameId' => $game->id,
+                'status' => $game->status,
+                'player2_user_id' => $game->player2_user_id,
                 'board_state' => $game->board_state,
                 'current_turn' => $game->current_turn,
                 'time_left_p1' => $game->time_left_p1,
@@ -185,16 +187,29 @@ class GameController extends Controller
     public function move(Request $request, $id)
     {
         $game = Game::findOrFail($id);
-        $now = now();
-        $lastMoveAt = $game->last_move_at;
+        $user = $request->user();
 
         if ($game->status === 'Ended' || $game->status === 'finished' || $game->status === 'Interrupted') {
             return response()->json(['error' => 'Este jogo já terminou.'], 403);
         }
 
+        if ($game->status !== 'Playing' || (!$game->is_bot && $game->player2_user_id === null)) {
+            return response()->json(['error' => 'A aguardar que outro jogador entre na partida.'], 400);
+        }
+
+        if ((int) $game->current_turn === 1 && (int) $user->id !== (int) $game->player1_user_id) {
+            return response()->json(['error' => 'Não é o teu turno.'], 403);
+        }
+        if ((int) $game->current_turn === -1 && ($game->is_bot || (int) $user->id !== (int) $game->player2_user_id)) {
+            return response()->json(['error' => 'Não é o teu turno.'], 403);
+        }
+
+        $now = now();
+        $lastMoveAt = $game->last_move_at;
+
         if ($lastMoveAt) {
             $elapsed = abs((int) $now->diffInSeconds($lastMoveAt));
-            if ($game->current_turn === 1) {
+            if ((int) $game->current_turn === 1) {
                 $game->time_left_p1 = max(0, (int) $game->time_left_p1 - $elapsed);
                 if ($game->time_left_p1 <= 0)
                     return $this->declareTimeoutWinner($game, $game->player2_user_id);
@@ -215,18 +230,6 @@ class GameController extends Controller
         ]);
 
         $move = $request->only(['from_row', 'from_col', 'to_row', 'to_col']);
-
-        if ($game->status === 'Pending' && !$game->is_bot) {
-            return response()->json(['error' => 'O jogo ainda não começou.'], 400);
-        }
-
-        $user = $request->user();
-        if ($game->current_turn === 1 && $user->id !== $game->player1_user_id) {
-            return response()->json(['error' => 'Não é o teu turno.'], 403);
-        }
-        if ($game->current_turn === -1 && $user->id !== $game->player2_user_id) {
-            return response()->json(['error' => 'Não é o teu turno.'], 403);
-        }
 
         $engine = new GameEngine();
         $player = $game->current_turn;
@@ -417,9 +420,22 @@ class GameController extends Controller
     public function validMoves(Request $request, $id)
     {
         $game = Game::findOrFail($id);
+        $user = $request->user();
+
+        if ($game->status !== 'Playing' || (!$game->is_bot && $game->player2_user_id === null)) {
+            return response()->json([], 200);
+        }
+
+        $player = (int) $game->current_turn;
+
+        if (!$user
+            || ($player === 1 && (int) $user->id !== (int) $game->player1_user_id)
+            || ($player === -1 && ($game->is_bot || (int) $user->id !== (int) $game->player2_user_id))) {
+            return response()->json([], 200);
+        }
+
         $fromRow = $request->input('from_row');
         $fromCol = $request->input('from_col');
-        $player = $game->current_turn;
 
         $engine = new GameEngine();
         $allLegalMoves = $engine->getAllLegalMoves($game->board_state, $player);
@@ -579,7 +595,7 @@ class GameController extends Controller
     {
         $game = Game::findOrFail($id);
 
-        if ($game->status !== 'Playing') {
+        if ($game->status !== 'Playing' || (!$game->is_bot && $game->player2_user_id === null)) {
             return response()->json(['status' => $game->status]);
         }
 
