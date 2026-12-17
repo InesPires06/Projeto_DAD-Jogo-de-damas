@@ -58,7 +58,7 @@ const formatTime = (sec) => {
 const checkTimeout = async () => {
   try {
     const res = await axios.post(
-      `http://localhost:8000/api/games/${gameId}/check-timeout`
+      `${import.meta.env.VITE_API_URL}/api/games/${gameId}/check-timeout`
     );
     if (res.data.status === "Ended") {
       if (res.data.winner_id == authStore.user?.id) {
@@ -76,8 +76,13 @@ const checkTimeout = async () => {
 const startCountdown = (lastMoveAt) => {
   if (timerInterval) clearInterval(timerInterval);
 
-  // FIX: se não há last_move_at, o timer não arranca (ainda não houve jogada)
-  if (!lastMoveAt) {
+  // FIX: se não há last_move_at ou o jogo terminou, o timer não arranca
+  if (!lastMoveAt || gameStatus.value === "Ended") {
+    return;
+  }
+
+  // Contra o bot, o relógio não conta no turno do bot
+  if (isBotGame.value && currentTurn.value === "black") {
     return;
   }
 
@@ -199,6 +204,8 @@ const handleMove = async (from, to) => {
     );
 
     if (response.data.bot_move) {
+      if (timerInterval) clearInterval(timerInterval);
+
       // Mostrar movimento humano primeiro
       boardState.value = response.data.board_after_human;
       currentTurn.value = "black"; // vez do bot
@@ -220,7 +227,6 @@ const handleMove = async (from, to) => {
         timeLeftP1.value = Math.floor(response.data.time_left_p1);
       if (response.data.time_left_p2 !== undefined)
         timeLeftP2.value = Math.floor(response.data.time_left_p2);
-      startCountdown(response.data.last_move_at);
 
       if (response.data.is_game_over) {
         gameStatus.value = "Ended";
@@ -228,6 +234,8 @@ const handleMove = async (from, to) => {
           response.data.winner_id == authStore.user?.id
             ? "🎉 Parabéns! Ganhaste!"
             : "😢 O bot ganhou.";
+      } else {
+        startCountdown(response.data.last_move_at);
       }
     } else {
       boardState.value = response.data.board_state;
@@ -236,17 +244,25 @@ const handleMove = async (from, to) => {
         timeLeftP1.value = Math.floor(response.data.time_left_p1);
       if (response.data.time_left_p2 !== undefined)
         timeLeftP2.value = Math.floor(response.data.time_left_p2);
-      startCountdown(response.data.last_move_at);
+
       if (response.data.is_game_over) {
+        if (timerInterval) clearInterval(timerInterval);
         gameStatus.value = "Ended";
         gameWinner.value =
           response.data.winner_id == authStore.user?.id
             ? "🎉 Parabéns! Ganhaste!"
             : "😢 O teu adversário ganhou.";
+      } else {
+        startCountdown(response.data.last_move_at);
       }
     }
   } catch (error) {
-    showError(error.response?.data?.error || "Movimento inválido!");
+    showError(
+      error.response?.data?.error ||
+        (error.response?.status === 422
+          ? "Movimento inválido!"
+          : "Erro no servidor ao processar o movimento.")
+    );
   }
 };
 
@@ -270,6 +286,7 @@ const respondDraw = async (accept) => {
     drawOfferReceived.value = false;
 
     if (accept) {
+      if (timerInterval) clearInterval(timerInterval);
       drawMessage.value = "";
       gameStatus.value = "Ended";
       gameWinner.value = "🤝 A partida terminou empatada!";
@@ -371,6 +388,7 @@ const confirmResign = async () => {
 
     await axios.post(`${import.meta.env.VITE_API_URL}/api/games/${gameId}/resign`);
 
+    if (timerInterval) clearInterval(timerInterval);
     showResignModal.value = false;
     gameStatus.value = "Ended";
     gameWinner.value = "Desististe. O adversário ganhou o jogo.";
@@ -520,6 +538,7 @@ const animateBotMove = async (startBoard, botMove, finalBoard) => {
           </div>
         </div>
         <div
+          v-if="!isBotGame || myRole !== 'white'"
           class="flex items-center justify-between text-xs pt-2 border-t text-slate-600"
         >
           <span>Tempo Restante:</span>
@@ -560,6 +579,7 @@ const animateBotMove = async (startBoard, botMove, finalBoard) => {
           </div>
         </div>
         <div
+          v-if="!isBotGame || myRole === 'white'"
           class="flex items-center justify-between text-xs pt-2 border-t text-slate-600"
         >
           <span>Tempo Restante:</span>
@@ -573,7 +593,7 @@ const animateBotMove = async (startBoard, botMove, finalBoard) => {
           class="pt-4 border-t space-y-2"
         >
           <button
-            v-if="gameStatus === 'Playing' && !drawOffered && !drawOfferReceived"
+            v-if="!isBotGame && gameStatus === 'Playing' && !drawOffered && !drawOfferReceived"
             @click="offerDraw"
             class="w-full py-1.5 text-xs font-semibold rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
           >

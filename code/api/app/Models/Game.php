@@ -19,6 +19,7 @@ class Game extends Model
             'board_state' => 'array', 
             'began_at' => 'datetime',
             'ended_at' => 'datetime',
+            'last_move_at' => 'datetime',
         ];
     }
 
