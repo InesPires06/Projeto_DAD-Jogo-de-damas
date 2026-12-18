@@ -366,9 +366,6 @@ onMounted(async () => {
     <!-- CONFIGURAÇÕES -->
     <div v-if="activeTab === 'settings'" class="bg-white p-6 rounded-xl border shadow-sm space-y-4 max-w-xl">
       <h2 class="font-bold text-slate-800">Configurações do sistema</h2>
-      <p class="text-xs text-slate-500">
-        Alterações são registadas em <code class="font-mono">audit_logs</code> e aplicadas de imediato.
-      </p>
 
       <div class="space-y-3">
         <div>
@@ -395,7 +392,6 @@ onMounted(async () => {
         <div>
           <label class="text-xs font-semibold text-slate-700">Tempo por jogador (segundos)</label>
           <input v-model="settings.game_time_limit" type="number" min="10" max="3600" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-lg text-sm" />
-          <p class="text-xs text-slate-400 mt-1">Usa 30s para testar timeout na demo</p>
         </div>
       </div>
 
