@@ -1,12 +1,11 @@
+
 <template>
   <div class="max-w-3xl mx-auto p-6 space-y-6">
 
-    <!-- Loading -->
     <div v-if="loading" class="text-center py-10">
       A carregar torneio...
     </div>
 
-    <!-- Error -->
     <div v-else-if="error" class="bg-red-100 text-red-700 p-4 rounded">
       {{ error }}
     </div>
@@ -21,9 +20,7 @@
 
         <div class="flex flex-wrap gap-2">
           <span class="bg-purple-100 text-purple-700 px-3 py-1 rounded-full text-sm">
-            {{ tournament.entry_fee === 0
-              ? "Gratuito"
-              : tournament.entry_fee + " moedas" }}
+            {{ tournament.entry_fee === 0 ? "Gratuito" : tournament.entry_fee + " moedas" }}
           </span>
 
           <span class="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-sm">
@@ -36,20 +33,14 @@
         </div>
       </div>
 
-      <!-- Tournament information -->
+      <!-- Informações -->
       <div class="bg-white rounded-xl shadow p-6 space-y-4">
-
-        <h2 class="text-lg font-bold">
-          📊 Informações do torneio
-        </h2>
+        <h2 class="text-lg font-bold">📊 Informações do torneio</h2>
 
         <div class="grid grid-cols-2 gap-4">
-
           <div class="bg-gray-50 p-4 rounded">
             <p class="text-sm text-gray-500">Taxa de inscrição</p>
-            <p class="font-bold text-lg">
-              {{ tournament.entry_fee }} moedas
-            </p>
+            <p class="font-bold text-lg">{{ tournament.entry_fee }} moedas</p>
           </div>
 
           <div class="bg-gray-50 p-4 rounded">
@@ -61,21 +52,16 @@
 
           <div class="bg-gray-50 p-4 rounded">
             <p class="text-sm text-gray-500">Vagas disponíveis</p>
-            <p class="font-bold text-lg">
-              {{ availableSlots }}
-            </p>
+            <p class="font-bold text-lg">{{ availableSlots }}</p>
           </div>
 
           <div class="bg-gray-50 p-4 rounded">
             <p class="text-sm text-gray-500">Estado</p>
-            <p class="font-bold text-lg">
-              {{ tournament.status || "Aberto" }}
-            </p>
+            <p class="font-bold text-lg">{{ tournament.status }}</p>
           </div>
-
         </div>
 
-        <!-- Progress bar -->
+        <!-- Ocupação -->
         <div>
           <div class="flex justify-between text-sm mb-1">
             <span>Ocupação do torneio</span>
@@ -89,42 +75,37 @@
             ></div>
           </div>
         </div>
-
       </div>
 
-      <!-- Join tournament -->
+      <!-- Inscrição -->
       <div class="bg-white rounded-xl shadow p-6 space-y-3">
-
-        <h2 class="text-lg font-bold">
-          🎮 Participar no torneio
-        </h2>
-
-        <p class="text-sm text-gray-600">
-          Inscreve-te neste torneio para poderes competir!
-        </p>
+        <h2 class="text-lg font-bold">🎮 Participar no torneio</h2>
 
         <button
+          v-if="canJoin"
           @click="joinTournament"
-          :disabled="joining || availableSlots <= 0"
+          :disabled="joining"
           class="w-full bg-purple-600 hover:bg-purple-700 text-white p-3 rounded font-bold disabled:opacity-50"
         >
-          {{
-            joining
-              ? "A inscrever..."
-              : availableSlots <= 0
-                ? "Torneio cheio"
-                : "Entrar no torneio"
-          }}
+          {{ joining ? "A inscrever..." : "Entrar no torneio" }}
         </button>
 
+        <p v-else-if="isRegistered" class="text-green-600 font-semibold">
+          ✓ Já estás inscrito neste torneio!
+        </p>
+
+        <p v-else-if="availableSlots <= 0" class="text-gray-500">
+          Torneio cheio.
+        </p>
+
+        <p v-else class="text-gray-500">
+          Inicia sessão com uma conta para participar.
+        </p>
       </div>
 
-      <!-- Players -->
+      <!-- Jogadores -->
       <div class="bg-white rounded-xl shadow p-6 space-y-4">
-
-        <h2 class="text-lg font-bold">
-          👥 Jogadores inscritos
-        </h2>
+        <h2 class="text-lg font-bold">👥 Jogadores inscritos</h2>
 
         <div v-if="players.length === 0" class="text-gray-500">
           Ainda não existem jogadores inscritos.
@@ -141,30 +122,24 @@
             </div>
 
             <span class="font-medium">
-              {{ player.username || player.name || "Jogador" }}
+              {{ player.nickname || player.username || player.name || "Jogador" }}
             </span>
           </div>
 
-          <span class="text-green-600 text-sm">
-            Inscrito
-          </span>
+          <span class="text-green-600 text-sm">Inscrito</span>
         </div>
-
       </div>
 
-      <!-- Rounds -->
+      <!-- Rondas -->
       <div class="bg-white rounded-xl shadow p-6 space-y-4">
-
-        <h2 class="text-lg font-bold">
-          ⚔️ Rondas e jogos
-        </h2>
+        <h2 class="text-lg font-bold">⚔️ Rondas e jogos</h2>
 
         <div v-if="!tournament.rounds?.length" class="text-gray-500">
           As rondas ainda não foram geradas.
         </div>
 
         <div
-          v-for="(round, index) in tournament.rounds"
+          v-for="(round, index) in tournament.rounds || []"
           :key="round.id || index"
           class="border rounded-lg p-4 space-y-2"
         >
@@ -178,9 +153,9 @@
             class="bg-gray-50 rounded p-3 flex justify-between items-center"
           >
             <span>
-              {{ match.player1?.username || "Por definir" }}
+              {{ match.player1?.nickname || match.player1?.name || "Por definir" }}
               vs
-              {{ match.player2?.username || "Por definir" }}
+              {{ match.player2?.nickname || match.player2?.name || "Por definir" }}
             </span>
 
             <span class="font-bold">
@@ -188,20 +163,25 @@
             </span>
           </div>
         </div>
-
       </div>
 
     </template>
-
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
-import { useRoute } from "vue-router";
+import { ref, computed, onMounted, watch } from "vue";
 import axios from "axios";
+import { useAuthStore } from "@/stores/auth";
 
-const route = useRoute();
+const props = defineProps({
+  id: {
+    type: [String, Number],
+    required: true
+  }
+});
+
+const authStore = useAuthStore();
 
 const tournament = ref(null);
 const players = ref([]);
@@ -210,7 +190,7 @@ const loading = ref(true);
 const joining = ref(false);
 const error = ref("");
 
-const API_URL = import.meta.env.VITE_API_URL;
+const API_URL = `${import.meta.env.VITE_API_URL}/api`;
 
 const availableSlots = computed(() => {
   if (!tournament.value) return 0;
@@ -232,21 +212,48 @@ const occupancy = computed(() => {
   );
 });
 
-// Get tournament details
+const isRegistered = computed(() => {
+  const userId = authStore.user?.id;
+
+  return !!userId && players.value.some(
+    player => Number(player.id) === Number(userId)
+  );
+});
+
+const canJoin = computed(() => {
+  return (
+    authStore.isLoggedIn &&
+    !authStore.isGuest &&
+    tournament.value?.status === "open" &&
+    availableSlots.value > 0 &&
+    !isRegistered.value
+  );
+});
+
+// Carregar torneio
 const fetchTournament = async () => {
+  if (!props.id || props.id === "undefined") {
+    error.value = "ID do torneio inválido. Verifica a navegação.";
+    loading.value = false;
+    return;
+  }
+
   loading.value = true;
   error.value = "";
 
   try {
+    console.log("A carregar torneio ID:", props.id);
+
     const response = await axios.get(
-      `${API_URL}/api/tournaments/${route.params.id}`
+      `${API_URL}/tournaments/${encodeURIComponent(props.id)}`
     );
 
     tournament.value = response.data;
-
     players.value = response.data.players || [];
 
   } catch (err) {
+    console.error("Erro ao carregar torneio:", err);
+
     error.value =
       err.response?.data?.message ||
       "Não foi possível carregar o torneio.";
@@ -255,20 +262,29 @@ const fetchTournament = async () => {
   }
 };
 
-// Join tournament
+// Inscrever
 const joinTournament = async () => {
+  if (!props.id || joining.value) return;
+
+  if (!authStore.isLoggedIn || authStore.isGuest) {
+    alert("Tens de iniciar sessão para participar.");
+    return;
+  }
+
   joining.value = true;
 
   try {
-    await axios.post(
-      `${API_URL}/api/tournaments/${route.params.id}/join`
+    const response = await axios.post(
+      `${API_URL}/tournaments/${encodeURIComponent(props.id)}/join`
     );
 
-    alert("Inscrição realizada com sucesso!");
+    alert(response.data.message || "Inscrição realizada com sucesso!");
 
     await fetchTournament();
 
   } catch (err) {
+    console.error("Erro na inscrição:", err);
+
     alert(
       err.response?.data?.message ||
       "Não foi possível entrar no torneio."
@@ -278,7 +294,7 @@ const joinTournament = async () => {
   }
 };
 
-onMounted(() => {
-  fetchTournament();
-});
+onMounted(fetchTournament);
+
+watch(() => props.id, fetchTournament);
 </script>

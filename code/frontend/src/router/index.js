@@ -1,21 +1,24 @@
+
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-// Páginas criadas em src/pages/
+
+// Páginas
 import LobbyPage from '@/pages/LobbyPage.vue'
 import GamePage from '@/pages/GamePage.vue'
 import ProfilePage from '@/pages/ProfilePage.vue'
 import WalletPage from '@/pages/WalletPage.vue'
 import RankingPage from '@/pages/RankingPage.vue'
 import AdminDashboard from '@/pages/AdminDashboard.vue'
-import CreateTournamentPage from "@/pages/CreateTournamentPage.vue";
-import TournamentDetails from '@/pages/TournamentDetails.vue';
+import CreateTournamentPage from '@/pages/CreateTournamentPage.vue'
+import TournamentDetails from '@/pages/TournamentDetails.vue'
 
-// Páginas criadas em src/pages/auth/
+// Autenticação
 import LoginPage from '@/pages/auth/LoginPage.vue'
 import RegisterPage from '@/pages/auth/RegisterPage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+
   routes: [
     {
       path: '/',
@@ -46,13 +49,13 @@ const router = createRouter({
       path: '/profile',
       name: 'profile',
       component: ProfilePage,
-      meta: { requiresAuth: true }, // Requer Login
+      meta: { requiresAuth: true },
     },
     {
       path: '/wallet',
       name: 'wallet',
       component: WalletPage,
-      meta: { requiresAuth: true }, // Requer Login
+      meta: { requiresAuth: true },
     },
     {
       path: '/ranking',
@@ -63,13 +66,24 @@ const router = createRouter({
       path: '/admin',
       name: 'admin',
       component: AdminDashboard,
-      meta: { requiresAuth: true, requiresAdmin: true }, // Requer Admin
+      meta: {
+        requiresAuth: true,
+        requiresAdmin: true,
+      },
     },
+
+    // Criar torneio (apenas administrador)
     {
-      path: "/tournaments/create",
-      name: "create-tournament",
-      component: CreateTournamentPage
+      path: '/tournaments/create',
+      name: 'create-tournament',
+      component: CreateTournamentPage,
+      meta: {
+        requiresAuth: true,
+        requiresAdmin: true,
+      },
     },
+
+    // Detalhes do torneio
     {
       path: '/tournaments/:id',
       name: 'tournament-details',
@@ -79,18 +93,22 @@ const router = createRouter({
   ],
 })
 
-// Guarda Global de Navegação (Proteção contra acessos não autorizados)
+// Proteção das rotas
 router.beforeEach((to, from, next) => {
   const authStore = useAuthStore()
 
-  // 1\. Se a rota exigir autenticação e o utilizador não estiver ligado -> Vai para o Login
   if (to.meta.requiresAuth && !authStore.isLoggedIn) {
-    return next({ name: 'login' })
+    return next({
+      name: 'login',
+      query: { redirect: to.fullPath },
+    })
   }
-  // 2\. Se a rota exigir permissão de Admin e o utilizador não for Admin -&gt; Envia para o Lobby
+
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
     return next({ name: 'lobby' })
   }
+
   next()
 })
+
 export default router
