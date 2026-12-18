@@ -11,6 +11,12 @@ app.post("/broadcast-move", (req, res) => {
   const { gameId, ...data } = req.body;
 
   if (server.io) {
+    // Utilizador banido
+    if (data.event === "user_banned") {
+      server.io.emit("user_banned", {
+        userId: data.userId,
+      });
+    }
 
     // Novo jogo criado: atualizar todos os Lobbies
     if (data.event === "game_created") {

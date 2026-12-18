@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Models\CoinTransaction;
 use App\Models\CoinPurchase;
 use App\Models\AuditLog;
+use App\Services\WebSocketService;
 
 class AdminController extends Controller
 {
@@ -60,6 +61,11 @@ class AdminController extends Controller
             'details' => ['reason' => $request->input('reason', 'sem motivo')],
         ]);
 
+        WebSocketService::broadcast([
+            'event' => 'user_banned',
+            'userId' => $user->id,
+        ]);
+
         return response()->json(['message' => "Utilizador {$user->name} banido."], 200);
     }
 
@@ -96,26 +102,26 @@ class AdminController extends Controller
 
         $totalDepositsEuros = CoinPurchase::where('type', 'deposit')->sum('euros');
         $totalWithdrawsEuros = CoinPurchase::where('type', 'withdraw')->sum('euros');
-        
+
         $coinsPerEuro = (int) (Setting::where('key', 'coins_per_euro')->value('value') ?? 10);
         $feePercent = (float) (Setting::where('key', 'platform_fee_percent')->value('value') ?? 10.0);
         $platformFeeCoins = ($totalDepositsEuros + $totalWithdrawsEuros) * $coinsPerEuro * ($feePercent / 100);
-        $totalUsers   = User::count();
+        $totalUsers = User::count();
         $totalPlayers = User::where('type', 'P')->count();
-        $totalAdmins  = User::where('type', 'A')->count();
-        $totalGuests  = User::where('is_guest', true)->count();
+        $totalAdmins = User::where('type', 'A')->count();
+        $totalGuests = User::where('is_guest', true)->count();
         $blockedUsers = User::where('blocked', true)->count();
 
         $gamesByStatus = Game::selectRaw('status, count(*) as total')
             ->groupBy('status')
             ->pluck('total', 'status');
 
-        $pendingGames     = (int) ($gamesByStatus['Pending'] ?? 0);
-        $playingGames     = (int) ($gamesByStatus['Playing'] ?? 0);
-        $finishedGames    = (int) ($gamesByStatus['Ended'] ?? 0);
+        $pendingGames = (int) ($gamesByStatus['Pending'] ?? 0);
+        $playingGames = (int) ($gamesByStatus['Playing'] ?? 0);
+        $finishedGames = (int) ($gamesByStatus['Ended'] ?? 0);
         $interruptedGames = (int) ($gamesByStatus['Interrupted'] ?? 0);
-        $activeGames      = $pendingGames + $playingGames;
-        $totalGames       = (int) $gamesByStatus->sum();
+        $activeGames = $pendingGames + $playingGames;
+        $totalGames = (int) $gamesByStatus->sum();
 
         $totalCoins = (int) User::sum('coins_balance');
 
@@ -126,7 +132,7 @@ class AdminController extends Controller
         $coinsPerEuro = ($rawRate !== null && $rawRate !== '') ? (int) $rawRate : 10;
 
         $purchases = CoinPurchase::all(['type', 'euros', 'custom']);
-        $totalDepositsEuros  = round((float) $purchases->where('type', 'deposit')->sum('euros'), 2);
+        $totalDepositsEuros = round((float) $purchases->where('type', 'deposit')->sum('euros'), 2);
         $totalWithdrawsEuros = round((float) $purchases->where('type', 'withdraw')->sum('euros'), 2);
 
         $platformFeeCoins = (int) $purchases->sum(function ($p) use ($coinsPerEuro, $feePercent) {
@@ -148,10 +154,10 @@ class AdminController extends Controller
             ->pluck('total', 'name');
 
         $totalTransactions = (int) $txByType->sum();
-        $depositsCount     = (int) ($txByType['Coin purchase'] ?? 0);
-        $withdrawsCount    = (int) ($txByType['Withdraw'] ?? 0);
-        $gameTxCount       = (int) (($txByType['Game fee'] ?? 0) + ($txByType['Game payout'] ?? 0));
-        $otherTxCount      = $totalTransactions - $depositsCount - $withdrawsCount - $gameTxCount;
+        $depositsCount = (int) ($txByType['Coin purchase'] ?? 0);
+        $withdrawsCount = (int) ($txByType['Withdraw'] ?? 0);
+        $gameTxCount = (int) (($txByType['Game fee'] ?? 0) + ($txByType['Game payout'] ?? 0));
+        $otherTxCount = $totalTransactions - $depositsCount - $withdrawsCount - $gameTxCount;
 
         return response()->json([
             'users' => [
@@ -161,26 +167,26 @@ class AdminController extends Controller
                 'blocked' => $blockedUsers,
             ],
             'games' => [
-                'total'       => $totalGames,
-                'active'      => $activeGames,
-                'pending'     => $pendingGames,
-                'playing'     => $playingGames,
-                'finished'    => $finishedGames,
+                'total' => $totalGames,
+                'active' => $activeGames,
+                'pending' => $pendingGames,
+                'playing' => $playingGames,
+                'finished' => $finishedGames,
                 'interrupted' => $interruptedGames,
             ],
             'coins' => [
                 'in_circulation' => $totalCoins,
-                'platform_fee'   => $platformFeeCoins,
-                'fee_percent'    => $feePercent,
+                'platform_fee' => $platformFeeCoins,
+                'fee_percent' => $feePercent,
                 'coins_per_euro' => $coinsPerEuro,
             ],
             'transactions' => [
-                'total'           => $totalTransactions,
-                'deposits_count'  => $depositsCount,
+                'total' => $totalTransactions,
+                'deposits_count' => $depositsCount,
                 'withdraws_count' => $withdrawsCount,
-                'games_count'     => $gameTxCount,
-                'other_count'     => $otherTxCount,
-                'deposits_euros'  => $totalDepositsEuros,
+                'games_count' => $gameTxCount,
+                'other_count' => $otherTxCount,
+                'deposits_euros' => $totalDepositsEuros,
                 'withdraws_euros' => $totalWithdrawsEuros,
             ],
         ], 200);
