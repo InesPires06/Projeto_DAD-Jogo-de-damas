@@ -84,7 +84,10 @@ const fetchSettings = async () => {
   }
 };
 
+const banReason = ref("");
+
 const askBan = (user) => {
+  banReason.value = "";
   confirmModal.value = { type: "ban", user };
 };
 const askUnban = (user) => {
@@ -103,9 +106,11 @@ const executeConfirm = async () => {
 
   try {
     if (type === "ban") {
+      const reason = banReason.value.trim();
       await axios.post(`${import.meta.env.VITE_API_URL}/api/admin/users/${user.id}/ban`, {
-        reason: "Banido pelo admin",
+        ...(reason ? { reason } : {}),
       });
+      banReason.value = "";
       showSuccess(`${user.name} foi banido.`);
     } else {
       await axios.post(`${import.meta.env.VITE_API_URL}/api/admin/users/${user.id}/unban`);
@@ -551,6 +556,19 @@ onMounted(async () => {
               <strong class="text-slate-700">{{ confirmModal.user.name }}</strong>? O utilizador voltará a poder fazer login.
             </template>
           </p>
+
+          <div v-if="confirmModal.type === 'ban'" class="text-left space-y-1">
+            <label class="text-xs font-semibold text-slate-700">
+              Motivo do banimento (opcional)
+            </label>
+            <textarea
+              v-model="banReason"
+              rows="2"
+              maxlength="255"
+              placeholder="Ex.: Comportamento inadequado no chat"
+              class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 resize-none"
+            ></textarea>
+          </div>
 
           <div class="flex space-x-3 pt-2">
             <button @click="cancelConfirm" :disabled="isActing" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl disabled:opacity-50">

@@ -24,6 +24,7 @@ app.post("/broadcast-move", (req, res) => {
     if (eventName === "user_banned") {
       server.io.emit("user_banned", {
         userId: data.userId,
+        reason: data.reason || null,
       });
     }
     // Mantém compatibilidade com separadores antigos na criação de jogo

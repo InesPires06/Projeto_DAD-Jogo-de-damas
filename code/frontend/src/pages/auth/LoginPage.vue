@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 
@@ -14,6 +14,26 @@ const credentials = ref({
 
 const errorMessage = ref("");
 const isLoading = ref(false);
+
+watch(
+  () => route.query,
+  (query) => {
+    if (query.banned === "1") {
+      const cleanReason =
+        typeof query.reason === "string"
+          ? query.reason.trim().replace(/\.+$/, "")
+          : "";
+      errorMessage.value =
+        cleanReason && cleanReason.toLowerCase() !== "sem motivo"
+          ? `A tua conta foi banida. Motivo: ${cleanReason}. Se achares que foi um engano, contacta um administrador.`
+          : "A tua conta foi banida. Se achares que foi um engano, contacta um administrador.";
+
+      const { banned, reason: _reason, ...rest } = query;
+      router.replace({ query: rest });
+    }
+  },
+  { immediate: true }
+);
 
 const handleLogin = async () => {
   errorMessage.value = "";

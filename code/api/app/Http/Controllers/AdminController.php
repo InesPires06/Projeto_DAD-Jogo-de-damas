@@ -9,7 +9,9 @@ use App\Models\Setting;
 use App\Models\CoinTransaction;
 use App\Models\CoinPurchase;
 use App\Models\AuditLog;
+use App\Services\GameFinisher;
 use App\Services\WebSocketService;
+use Illuminate\Support\Facades\DB;
 
 class AdminController extends Controller
 {
@@ -42,28 +44,94 @@ class AdminController extends Controller
 
     public function ban(Request $request, $id)
     {
+        $request->validate([
+            'reason' => 'nullable|string|max:255',
+        ]);
+
         $user = User::findOrFail($id);
 
         if ($user->type === 'A') {
             return response()->json(['error' => 'Não podes banir um administrador.'], 400);
         }
 
-        $user->blocked = true;
-        $user->save();
+        $reason = trim((string) $request->input('reason', '')) ?: 'sem motivo';
+        $wsEvents = [];
 
-        $user->tokens()->delete();
+        DB::transaction(function () use ($user, $request, $reason, &$wsEvents) {
+            $user->blocked = true;
+            $user->save();
 
-        AuditLog::create([
-            'admin_id' => $request->user()->id,
-            'action' => 'ban_user',
-            'target_type' => 'user',
-            'target_id' => $user->id,
-            'details' => ['reason' => $request->input('reason', 'sem motivo')],
-        ]);
+            $user->tokens()->delete();
+
+            AuditLog::create([
+                'admin_id' => $request->user()->id,
+                'action' => 'ban_user',
+                'target_type' => 'user',
+                'target_id' => $user->id,
+                'details' => ['reason' => $reason],
+            ]);
+
+            $activeGames = Game::whereIn('status', ['Pending', 'Playing'])
+                ->where(function ($query) use ($user) {
+                    $query->where('player1_user_id', $user->id)
+                        ->orWhere('player2_user_id', $user->id);
+                })
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($activeGames as $game) {
+                if ($game->status === 'Pending') {
+                    if ($game->game_type === 'ranked' && $game->stake > 0 && (int) $game->player1_user_id === (int) $user->id) {
+                        $owner = User::whereKey($user->id)->lockForUpdate()->first();
+                        GameFinisher::credit($owner, $game, (int) $game->stake);
+                    }
+
+                    $game->status = 'Interrupted';
+                    $game->ended_at = now();
+                    $game->save();
+
+                    $wsEvents[] = [
+                        'gameId' => $game->id,
+                        'event' => 'game_cancelled',
+                    ];
+                } elseif ($game->status === 'Playing') {
+                    $opponentId = ((int) $game->player1_user_id === (int) $user->id)
+                        ? $game->player2_user_id
+                        : $game->player1_user_id;
+
+                    if (!$game->is_bot && $opponentId !== null) {
+                        $game = GameFinisher::finish($game, $opponentId, 'resignation');
+
+                        $wsEvents[] = [
+                            'gameId' => $game->id,
+                            'board_state' => $game->board_state,
+                            'current_turn' => $game->current_turn,
+                            'event' => 'game_over',
+                            'winner_id' => $game->winner_user_id,
+                            'end_reason' => 'resignation',
+                        ];
+                    } else {
+                        $game->status = 'Interrupted';
+                        $game->ended_at = now();
+                        $game->save();
+
+                        $wsEvents[] = [
+                            'gameId' => $game->id,
+                            'event' => 'game_cancelled',
+                        ];
+                    }
+                }
+            }
+        });
+
+        foreach ($wsEvents as $payload) {
+            WebSocketService::broadcast($payload);
+        }
 
         WebSocketService::broadcast([
             'event' => 'user_banned',
             'userId' => $user->id,
+            'reason' => $reason,
         ]);
 
         return response()->json(['message' => "Utilizador {$user->name} banido."], 200);

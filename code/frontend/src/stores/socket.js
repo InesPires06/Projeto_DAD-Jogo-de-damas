@@ -54,7 +54,7 @@ export const useSocketStore = defineStore('socket', () => {
     }
   })
 
-  socket.on('user_banned', ({ userId }) => {
+  socket.on('user_banned', ({ userId, reason } = {}) => {
     const authStore = useAuthStore()
     const myId = currentUser.value?.id ?? authStore.user?.id
 
@@ -62,8 +62,16 @@ export const useSocketStore = defineStore('socket', () => {
       authStore.clearSession()
       logout()
 
-      if (router.currentRoute.value.name !== 'login') {
-        router.push({ name: 'login' })
+      const query = { banned: '1' }
+      if (typeof reason === 'string' && reason.trim()) {
+        query.reason = reason.trim()
+      }
+
+      if (
+        router.currentRoute.value.name !== 'login' ||
+        router.currentRoute.value.query.banned !== '1'
+      ) {
+        router.push({ name: 'login', query })
       }
     }
   })

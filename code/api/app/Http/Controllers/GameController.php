@@ -146,6 +146,10 @@ class GameController extends Controller
             return response()->json(['error' => 'Este jogo já está cheio.'], 400);
         }
 
+        if ($game->player1()->where('blocked', true)->exists()) {
+            return response()->json(['error' => 'O criador deste jogo foi banido.'], 403);
+        }
+
         if ($game->player1_user_id === $user->id) {
             return response()->json(['error' => 'Não podes jogar contra ti próprio.'], 400);
         }
