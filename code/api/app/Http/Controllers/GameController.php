@@ -14,13 +14,21 @@ use App\Services\WebSocketService;
 
 class GameController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $userId = $request->user('sanctum')?->id;
         $games = Game::with([
             'player1:id,name,rank_points',
             'player2:id,name,rank_points',
         ])
             ->whereIn('status', ['Pending', 'Playing'])
+            ->where(function ($query) use ($userId) {
+                $query->where('is_bot', false)
+                    ->orWhere(function ($q) use ($userId) {
+                        $q->where('is_bot', true)
+                            ->where('player1_user_id', $userId);
+                    });
+            })
             ->orderBy('id', 'desc')
             ->get();
 
@@ -36,7 +44,7 @@ class GameController extends Controller
         $gameType = $request->input('game_type', 'casual');
         $stake = 0;
 
-        // NOVO: guests não podem ranked
+        // guests não podem ranked
         if ($gameType === 'ranked' && $user->is_guest) {
             return response()->json(['error' => 'Convidados não podem jogar partidas competitivas.'], 403);
         }
@@ -97,12 +105,18 @@ class GameController extends Controller
         ], 201);
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
         $game = Game::with([
             'player1:id,name,rank_points',
             'player2:id,name,rank_points',
         ])->findOrFail($id);
+
+        if ($game->is_bot && (int) $game->player1_user_id !== (int) $request->user('sanctum')?->id) {
+            return response()->json([
+                'error' => 'Não tens permissão para ver este jogo de treino.'
+            ], 403);
+        }
 
         return response()->json($game, 200);
     }
@@ -110,9 +124,13 @@ class GameController extends Controller
     public function join(Request $request, $id)
     {
         $game = Game::findOrFail($id);
-        $user = $request->user();
+        $user = $request->user('sanctum');
 
-        // NOVO: guests não podem ranked
+        if ($game->is_bot) {
+            return response()->json(['error' => 'Não podes entrar num jogo de treino contra bot.'], 403);
+        }
+
+        // guests não podem ranked
         if ($game->game_type === 'ranked' && $user->is_guest) {
             return response()->json(['error' => 'Convidados não podem jogar partidas competitivas.'], 403);
         }
