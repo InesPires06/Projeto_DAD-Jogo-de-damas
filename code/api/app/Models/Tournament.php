@@ -11,6 +11,10 @@ class Tournament extends Model
     protected function casts(): array
     {
         return [
+            'entry_fee' => 'integer',
+            'prize_pool' => 'integer',
+            'max_players' => 'integer',
+            'bracket' => 'array',
             'started_at' => 'datetime',
             'ended_at' => 'datetime',
         ];

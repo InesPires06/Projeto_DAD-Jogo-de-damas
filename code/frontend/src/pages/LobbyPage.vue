@@ -1,4 +1,3 @@
-
 <template>
   <div class="space-y-6">
     <!-- Erros -->
@@ -95,50 +94,54 @@
         <div
           v-for="tournament in tournaments"
           :key="tournament.id"
-          class="bg-white border rounded-xl p-5 shadow-sm space-y-3"
+          class="bg-white border rounded-xl p-5 shadow-sm space-y-3 flex flex-col justify-between"
         >
-          <div class="flex justify-between items-center">
-            <h3 class="font-bold text-lg">
-              {{ tournament.name }}
-            </h3>
+          <div class="space-y-3">
+            <div class="flex justify-between items-center gap-2">
+              <h3 class="font-bold text-lg truncate">
+                {{ tournament.name }}
+              </h3>
 
-            <span
-              class="text-xs px-2 py-1 rounded-full"
-              :class="tournament.status === 'open'
-                ? 'bg-green-100 text-green-700'
-                : 'bg-slate-100 text-slate-600'"
-            >
-              {{
-                tournament.status === 'open'
-                  ? 'Aberto'
-                  : tournament.status === 'full'
-                    ? 'Cheio'
-                    : tournament.status
-              }}
-            </span>
+              <span
+                class="text-xs px-2 py-1 rounded-full shrink-0 font-semibold"
+                :class="tournamentStatusClass(tournament.status)"
+              >
+                {{ tournamentStatusLabel(tournament.status) }}
+              </span>
+            </div>
+
+            <div class="text-sm text-slate-600 space-y-1">
+              <p>
+                👥 Jogadores:
+                <strong>
+                  {{ tournament.players_count ?? tournament.players?.length ?? 0 }}
+                  / {{ tournament.max_players }}
+                </strong>
+              </p>
+
+              <p>
+                🪙 Inscrição:
+                <strong>
+                  {{ tournament.entry_fee === 0 ? 'Gratuito' : `${tournament.entry_fee} moedas` }}
+                </strong>
+              </p>
+
+              <p>
+                💰 Prémio atual:
+                <strong>{{ tournament.prize_pool ?? 0 }} moedas</strong>
+              </p>
+
+              <p v-if="tournament.status === 'ended' && tournament.winner?.name" class="text-purple-700 font-semibold">
+                🥇 Vencedor: {{ tournament.winner.name }}
+              </p>
+
+              <p>
+                👤 Criado por:
+                {{ tournament.creator?.name || 'Administração' }}
+              </p>
+            </div>
           </div>
 
-          <div class="text-sm text-slate-600 space-y-1">
-            <p>
-              👥 Jogadores:
-              <strong>
-                {{ tournament.players_count ?? tournament.players?.length ?? 0 }}
-                / {{ tournament.max_players }}
-              </strong>
-            </p>
-
-            <p>
-              🪙 Inscrição:
-              <strong>{{ tournament.entry_fee }} moedas</strong>
-            </p>
-
-            <p>
-              👤 Criado por:
-              {{ tournament.creator?.name || 'Administração' }}
-            </p>
-          </div>
-
-          <!-- Apenas Ver torneio -->
           <div class="pt-2">
             <button
               @click="viewTournament(tournament.id)"
@@ -184,11 +187,9 @@
             <div class="flex justify-between items-center">
               <span
                 class="text-xs font-semibold px-2.5 py-1 rounded-full"
-                :class="game.game_type === 'ranked'
-                  ? 'bg-amber-100 text-amber-800'
-                  : 'bg-blue-100 text-blue-800'"
+                :class="gameTypeBadgeClass(game)"
               >
-                {{ game.game_type === 'ranked' ? 'Competitivo' : 'Casual' }}
+                {{ gameTypeLabel(game) }}
               </span>
 
               <span class="text-xs text-slate-400">
@@ -212,7 +213,12 @@
 
           <div class="mt-4 pt-3 border-t flex items-center justify-between">
             <span class="text-xs text-slate-500">
-              Aposta: <strong>{{ game.stake || 0 }} moedas</strong>
+              <template v-if="game.game_type === 'tournament'">
+                Torneio <strong>#{{ game.tournament_id }}</strong>
+              </template>
+              <template v-else>
+                Aposta: <strong>{{ game.stake || 0 }} moedas</strong>
+              </template>
             </span>
 
             <button
@@ -264,7 +270,6 @@ const showError = (msg) => {
 
 let latestFetchId = 0;
 
-// Jogos
 const fetchGames = async () => {
   const requestId = ++latestFetchId;
   try {
@@ -281,7 +286,6 @@ const fetchGames = async () => {
   }
 };
 
-// Torneios
 const fetchTournaments = async () => {
   try {
     const response = await axios.get(`${apiUrl}/tournaments`);
@@ -300,20 +304,64 @@ const handleLobbyUpdated = (data) => {
       (g) => String(g.id) !== String(data.game_id)
     );
   }
+
+  if (data?.event?.startsWith("tournament_")) {
+    fetchTournaments();
+    if (data.event === "tournament_started" || data.event === "tournament_updated") {
+      fetchGames();
+    }
+    return;
+  }
+
   fetchGames();
+
+  if (data?.event === "game_over") {
+    fetchTournaments();
+  }
 };
 
-// Criar torneio
 const createTournament = () => {
   router.push("/tournaments/create");
 };
 
-// Ver detalhes do torneio
 const viewTournament = (id) => {
   router.push(`/tournaments/${id}`);
 };
 
-// Helpers dos jogos
+const tournamentStatusLabel = (status) => {
+  const labels = {
+    open: "Aberto",
+    in_progress: "Em curso",
+    ended: "Terminado",
+    cancelled: "Cancelado",
+  };
+  return labels[status] || status;
+};
+
+const tournamentStatusClass = (status) => {
+  const classes = {
+    open: "bg-green-100 text-green-700",
+    in_progress: "bg-purple-100 text-purple-700",
+    ended: "bg-slate-200 text-slate-700",
+    cancelled: "bg-rose-100 text-rose-700",
+  };
+  return classes[status] || "bg-slate-100 text-slate-600";
+};
+
+const gameTypeLabel = (game) => {
+  if (game.game_type === "ranked") return "Competitivo";
+  if (game.game_type === "tournament") {
+    return game.round ? `Torneio · R${game.round}` : "Torneio";
+  }
+  return "Casual";
+};
+
+const gameTypeBadgeClass = (game) => {
+  if (game.game_type === "ranked") return "bg-amber-100 text-amber-800";
+  if (game.game_type === "tournament") return "bg-purple-100 text-purple-800";
+  return "bg-blue-100 text-blue-800";
+};
+
 const isMyGame = (game) => {
   if (!authStore.isLoggedIn) return false;
 
@@ -365,7 +413,6 @@ const buttonClass = (game) => {
   return "bg-emerald-600 hover:bg-emerald-500";
 };
 
-// Criar jogo
 const createGame = async (gameType) => {
   if (
     gameType === "ranked" &&
@@ -396,7 +443,6 @@ const createGame = async (gameType) => {
   }
 };
 
-// Entrar / assistir
 const joinGame = async (game) => {
   const myId = authStore.user?.id;
 

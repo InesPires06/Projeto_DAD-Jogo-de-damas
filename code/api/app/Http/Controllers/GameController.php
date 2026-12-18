@@ -243,12 +243,16 @@ class GameController extends Controller
             $elapsed = abs((int) $now->diffInSeconds($lastMoveAt));
             if ((int) $game->current_turn === 1) {
                 $game->time_left_p1 = max(0, (int) $game->time_left_p1 - $elapsed);
-                if ($game->time_left_p1 <= 0)
+                if ($game->time_left_p1 <= 0) {
+                    $game->save();
                     return $this->declareTimeoutWinner($game, $game->player2_user_id);
+                }
             } else {
                 $game->time_left_p2 = max(0, (int) $game->time_left_p2 - $elapsed);
-                if ($game->time_left_p2 <= 0)
+                if ($game->time_left_p2 <= 0) {
+                    $game->save();
                     return $this->declareTimeoutWinner($game, $game->player1_user_id);
+                }
             }
         }
 
@@ -638,6 +642,10 @@ class GameController extends Controller
             return response()->json(['error' => 'Já existe uma proposta de empate pendente.'], 400);
         }
 
+        if ($game->game_type === 'tournament') {
+            return response()->json(['error' => 'Em jogos de torneio não é possível propor empate.'], 400);
+        }
+
         $game->draw_offered_by = $user->id;
         $game->save();
 
@@ -701,24 +709,22 @@ class GameController extends Controller
 
     private function declareTimeoutWinner($game, $winnerId)
     {
-        $game->status = 'Ended';
-        $game->end_reason = 'timeout';
-        $game->winner_user_id = $winnerId;
-        $game->ended_at = now();
-        $game->save();
+        $game = GameFinisher::finish($game, $winnerId, 'timeout');
 
-        WebSocketService::broadcast([
-            'gameId' => $game->id,
-            'board_state' => $game->board_state,
-            'current_turn' => $game->current_turn,
-            'event' => 'game_over',
-            'winner_id' => $winnerId,
-            'end_reason' => 'timeout',
-        ]);
+        if ($game->wasChanged('status')) {
+            WebSocketService::broadcast([
+                'gameId' => $game->id,
+                'board_state' => $game->board_state,
+                'current_turn' => $game->current_turn,
+                'event' => 'game_over',
+                'winner_id' => $game->winner_user_id,
+                'end_reason' => 'timeout',
+            ]);
+        }
 
         return response()->json([
             'message' => 'Tempo esgotado.',
-            'winner_id' => $winnerId,
+            'winner_id' => $game->winner_user_id,
         ], 200);
     }
 
@@ -748,6 +754,7 @@ class GameController extends Controller
                 $game->time_left_p2 = 0;
                 $winnerId = $game->player1_user_id;
             }
+            $game->save();
 
             $this->declareTimeoutWinner($game, $winnerId);
 

@@ -66,6 +66,10 @@ class GameFinisher
                 self::settleRanked($game, $draw);
             }
 
+            if ($game->game_type === 'tournament' && $game->tournament_id) {
+                TournamentService::onGameFinished($game);
+            }
+
             return $game;
         });
     }

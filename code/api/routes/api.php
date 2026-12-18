@@ -40,6 +40,8 @@ Route::middleware('auth:sanctum')->group(function () {
     // Torneios
     Route::post('/tournaments', [TournamentController::class, 'store']);
     Route::post('/tournaments/{tournament}/join', [TournamentController::class, 'join']);
+    Route::post('/tournaments/{tournament}/leave', [TournamentController::class, 'leave']);
+    Route::post('/tournaments/{tournament}/cancel', [TournamentController::class, 'cancel']);
 
     // Settings
     Route::get('/settings', function () {
