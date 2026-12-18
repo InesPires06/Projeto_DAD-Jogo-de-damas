@@ -102,19 +102,30 @@ const checkTimeout = async () => {
       `${import.meta.env.VITE_API_URL}/api/games/${gameId}/check-timeout`
     );
     if (res.data.status === "Ended") {
+      if (timerInterval) clearInterval(timerInterval);
       if (res.data.winner_id == authStore.user?.id) {
         gameWinner.value = "🎉 Ganhaste! O adversário esgotou o tempo.";
       } else {
         gameWinner.value = "😢 Esgotaste o tempo. O adversário ganhou.";
       }
       gameStatus.value = "Ended";
+    } else if (res.data.time_left !== undefined && res.data.last_move_at) {
+      const remaining = Math.max(0, Math.floor(res.data.time_left));
+      if (currentTurn.value === "white") {
+        timeLeftP1.value = remaining;
+      } else {
+        timeLeftP2.value = remaining;
+      }
+      if (remaining > 0) {
+        startCountdown(res.data.last_move_at, 0);
+      }
     }
   } catch (e) {
     console.error("Erro no check-timeout:", e);
   }
 };
 
-const startCountdown = (lastMoveAt) => {
+const startCountdown = (lastMoveAt, initialElapsed = 0) => {
   if (timerInterval) clearInterval(timerInterval);
 
   // Só arranca quando o jogo está a decorrer e já houve o 1.º movimento
@@ -127,8 +138,7 @@ const startCountdown = (lastMoveAt) => {
     return;
   }
 
-  const lastMove = new Date(lastMoveAt).getTime();
-  const elapsed = Math.max(0, Math.floor((Date.now() - lastMove) / 1000));
+  const elapsed = Math.max(0, Math.floor(Number(initialElapsed) || 0));
 
   if (currentTurn.value === "white") {
     timeLeftP1.value = Math.max(0, Math.floor(timeLeftP1.value - elapsed));
@@ -181,7 +191,7 @@ const fetchGame = async () => {
 
     timeLeftP1.value = Math.floor(game.time_left_p1 ?? 600);
     timeLeftP2.value = Math.floor(game.time_left_p2 ?? 600);
-    startCountdown(game.last_move_at); // null → não arranca timer
+    startCountdown(game.last_move_at, game.elapsed_seconds ?? 0); // null → não arranca timer
 
     const myId = authStore.user?.id;
 
@@ -227,6 +237,7 @@ const fetchValidMoves = async (row, col) => {
     );
     validMoves.value = response.data;
   } catch (error) {
+    console.error("Erro ao obter jogadas válidas:", error);
     validMoves.value = [];
   }
 };
@@ -290,7 +301,7 @@ const handleMove = async (from, to) => {
         gameStatus.value = "Ended";
          gameWinner.value = winnerMessage(response.data, true);
       } else {
-        startCountdown(response.data.last_move_at);
+        startCountdown(response.data.last_move_at, response.data.elapsed_seconds ?? 0);
       }
     } else {
       boardState.value = response.data.board_state;
@@ -305,7 +316,7 @@ const handleMove = async (from, to) => {
         gameStatus.value = "Ended";
         gameWinner.value = winnerMessage(response.data, isBotGame.value); 
       } else {
-        startCountdown(response.data.last_move_at);
+        startCountdown(response.data.last_move_at, response.data.elapsed_seconds ?? 0);
       }
     }
   } catch (error) {
@@ -362,7 +373,7 @@ onMounted(() => {
 
     if (data.time_left_p1 !== undefined) timeLeftP1.value = Math.floor(data.time_left_p1);
     if (data.time_left_p2 !== undefined) timeLeftP2.value = Math.floor(data.time_left_p2);
-    startCountdown(data.last_move_at);
+    startCountdown(data.last_move_at, data.elapsed_seconds ?? 0);
   });
 
   socket.on("game_started", (data) => {
@@ -375,14 +386,16 @@ onMounted(() => {
 
     if (data.time_left_p1 !== undefined) timeLeftP1.value = Math.floor(data.time_left_p1);
     if (data.time_left_p2 !== undefined) timeLeftP2.value = Math.floor(data.time_left_p2);
-    startCountdown(data.last_move_at); // null → ainda não arranca
+    startCountdown(data.last_move_at, 0); // null → ainda não arranca
   });
 
   socket.on("draw_offered", (data) => {
     if (String(data.game_id) !== String(gameId)) return;
+    if (String(data.draw_offered_by) === String(authStore.user?.id)) return;
     drawOfferReceived.value = true;
     drawOffered.value = false;
-    drawMessage.value = "O adversário propôs um empate!";
+    const proposer = data.draw_offered_by_name || "O adversário";
+    drawMessage.value = `${proposer} propôs um empate!`;
   });
 
   socket.on("draw_declined", (data) => {
@@ -400,25 +413,9 @@ onMounted(() => {
     drawOfferReceived.value = false;
     if (timerInterval) clearInterval(timerInterval);
 
-    if (data.is_draw) {
-       gameWinner.value = winnerMessage(data, false);
-    }
-
-    let reasonText = "";
-    if (data.end_reason === "blocked") {
-      reasonText = " (O adversário ficou bloqueado!)";
-    } else if (data.end_reason === "no_pieces") {
-      reasonText = " (O adversário ficou sem peças!)";
-    } else if (data.end_reason === "timeout") {
-      reasonText = " (Tempo esgotado!)";
-    }
-
-    if (data.winner_id == authStore.user?.id) {
-      gameWinner.value = "🎉 Parabéns! Ganhaste o jogo!" + reasonText;
-    } else {
-      gameWinner.value = "😢 O teu adversário ganhou o jogo." + reasonText;
-    }
+    gameWinner.value = winnerMessage(data, false);
   });
+
 });
 
 onUnmounted(() => {
