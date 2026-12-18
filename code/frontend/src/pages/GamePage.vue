@@ -201,6 +201,7 @@ const fetchValidMoves = async (row, col) => {
     );
     validMoves.value = response.data;
   } catch (error) {
+    console.error("Erro ao obter jogadas válidas:", error);
     validMoves.value = [];
   }
 };
@@ -360,9 +361,11 @@ onMounted(() => {
 
   socket.on("draw_offered", (data) => {
     if (String(data.game_id) !== String(gameId)) return;
+    if (String(data.draw_offered_by) === String(authStore.user?.id)) return;
     drawOfferReceived.value = true;
     drawOffered.value = false;
-    drawMessage.value = "O adversário propôs um empate!";
+    const proposer = data.draw_offered_by_name || "O adversário";
+    drawMessage.value = `${proposer} propôs um empate!`;
   });
 
   socket.on("draw_declined", (data) => {

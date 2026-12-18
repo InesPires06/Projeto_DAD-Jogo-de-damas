@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use App\Services\WebSocketService;
 
 class GameController extends Controller
 {
@@ -82,14 +83,10 @@ class GameController extends Controller
             return $game;
         });
 
-        try {
-            Http::post('http://localhost:3000/broadcast-move', [
-                'gameId' => $game->id,
-                'event' => 'game_created',
-            ]);
-        } catch (\Exception $e) {
-            Log::error('Erro ao anunciar novo jogo: ' . $e->getMessage());
-        }
+        WebSocketService::broadcast([
+            'gameId' => $game->id,
+            'event' => 'game_created',
+        ]);
 
         return response()->json([
             'message' => 'Jogo criado com sucesso',
@@ -140,21 +137,19 @@ class GameController extends Controller
             $game->save();
         });
 
-        try {
-            Http::post('http://localhost:3000/broadcast-move', [
-                'gameId' => $game->id,
-                'status' => $game->status,
-                'player2_user_id' => $game->player2_user_id,
-                'board_state' => $game->board_state,
-                'current_turn' => $game->current_turn,
-                'time_left_p1' => $game->time_left_p1,
-                'time_left_p2' => $game->time_left_p2,
-                'last_move_at' => $game->last_move_at?->toIso8601String(),
-                'event' => 'game_started',
-                'player2_name' => $user->name
-            ]);
-        } catch (\Exception $e) {
-        }
+        WebSocketService::broadcast([
+            'gameId' => $game->id,
+            'status' => $game->status,
+            'player2_user_id' => $game->player2_user_id,
+            'board_state' => $game->board_state,
+            'current_turn' => $game->current_turn,
+            'time_left_p1' => $game->time_left_p1,
+            'time_left_p2' => $game->time_left_p2,
+            'last_move_at' => $game->last_move_at?->toIso8601String(),
+            'event' => 'game_started',
+            'player2_name' => $user->name,
+        ]);
+
 
         return response()->json(['message' => 'Entraste no jogo', 'game' => $game], 200);
     }
@@ -366,10 +361,8 @@ class GameController extends Controller
             $wsPayload['time_left_p2'] = $game->time_left_p2;
             $wsPayload['last_move_at'] = $game->last_move_at?->toIso8601String();
         }
-        try {
-            Http::post('http://localhost:3000/broadcast-move', $wsPayload);
-        } catch (\Exception $e) {
-        }
+
+        WebSocketService::broadcast($wsPayload);
 
         return response()->json([
             'message' => 'Movimento efetuado com sucesso.',
@@ -401,18 +394,14 @@ class GameController extends Controller
         $winnerId = ($game->player1_user_id === $user->id) ? $game->player2_user_id : $game->player1_user_id;
         $game = GameFinisher::finish($game, $winnerId, 'resignation');
 
-        try {
-            Http::post('http://localhost:3000/broadcast-move', [
-                'gameId' => $game->id,
-                'board_state' => $game->board_state,
-                'current_turn' => $game->current_turn,
-                'event' => 'game_over',
-                'winner_id' => $game->winner_user_id,
-                'end_reason' => 'resignation'
-            ]);
-        } catch (\Exception $e) {
-            \Log::error("Erro no WebSocket (resign): " . $e->getMessage());
-        }
+        WebSocketService::broadcast([
+            'gameId' => $game->id,
+            'board_state' => $game->board_state,
+            'current_turn' => $game->current_turn,
+            'event' => 'game_over',
+            'winner_id' => $game->winner_user_id,
+            'end_reason' => 'resignation',
+        ]);
 
         return response()->json(['message' => 'Desististe do jogo.']);
     }
@@ -496,15 +485,12 @@ class GameController extends Controller
         $game->draw_offered_by = $user->id;
         $game->save();
 
-        try {
-            Http::post('http://localhost:3000/broadcast-move', [
-                'gameId' => $game->id,
-                'event' => 'draw_offered',
-                'draw_offered_by' => $user->id,
-            ]);
-        } catch (\Exception $e) {
-            \Log::error('Erro ao enviar proposta de empate: ' . $e->getMessage());
-        }
+        WebSocketService::broadcast([
+            'gameId' => $game->id,
+            'event' => 'draw_offered',
+            'draw_offered_by' => $user->id,
+            'draw_offered_by_name' => $user->name,
+        ]);
 
         return response()->json(['message' => 'Proposta de empate enviada com sucesso.']);
     }
@@ -535,17 +521,13 @@ class GameController extends Controller
         if ($request->boolean('accept')) {
             $game = GameFinisher::finish($game, null, 'agreement', true);
 
-            try {
-                Http::post('http://localhost:3000/broadcast-move', [
-                    'gameId' => $game->id,
-                    'event' => 'game_over',
-                    'winner_id' => null,
-                    'is_draw' => true,
-                    'end_reason' => 'agreement',
-                ]);
-            } catch (\Exception $e) {
-                \Log::error('Erro ao comunicar empate: ' . $e->getMessage());
-            }
+            WebSocketService::broadcast([
+                'gameId' => $game->id,
+                'event' => 'game_over',
+                'winner_id' => null,
+                'is_draw' => true,
+                'end_reason' => 'agreement',
+            ]);
 
             return response()->json(['message' => 'Empate aceite. O jogo terminou empatado.']);
         }
@@ -553,14 +535,10 @@ class GameController extends Controller
         $game->draw_offered_by = null;
         $game->save();
 
-        try {
-            Http::post('http://localhost:3000/broadcast-move', [
-                'gameId' => $game->id,
-                'event' => 'draw_declined',
-            ]);
-        } catch (\Exception $e) {
-            \Log::error('Erro ao comunicar recusa de empate: ' . $e->getMessage());
-        }
+        WebSocketService::broadcast([
+            'gameId' => $game->id,
+            'event' => 'draw_declined',
+        ]);
 
         return response()->json(['message' => 'Proposta de empate recusada.']);
     }
@@ -573,17 +551,14 @@ class GameController extends Controller
         $game->ended_at = now();
         $game->save();
 
-        try {
-            Http::post('http://localhost:3000/broadcast-move', [
-                'gameId' => $game->id,
-                'board_state' => $game->board_state,
-                'current_turn' => $game->current_turn,
-                'event' => 'game_over',
-                'winner_id' => $winnerId,
-                'end_reason' => 'timeout',
-            ]);
-        } catch (\Exception $e) {
-        }
+        WebSocketService::broadcast([
+            'gameId' => $game->id,
+            'board_state' => $game->board_state,
+            'current_turn' => $game->current_turn,
+            'event' => 'game_over',
+            'winner_id' => $winnerId,
+            'end_reason' => 'timeout',
+        ]);
 
         return response()->json([
             'message' => 'Tempo esgotado.',
