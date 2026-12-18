@@ -1,6 +1,8 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { io } from 'socket.io-client'
+import router from '@/router'
+import { useAuthStore } from './auth'
 
 const socket = io(import.meta.env.VITE_WS_URL)
 
@@ -49,6 +51,20 @@ export const useSocketStore = defineStore('socket', () => {
     const senderId = message.from.id
     if (senderId !== currentUser.value?.id && senderId !== selectedUserId.value) {
       unread.value[senderId] = (unread.value[senderId] ?? 0) + 1
+    }
+  })
+
+  socket.on('user_banned', ({ userId }) => {
+    const authStore = useAuthStore()
+    const myId = currentUser.value?.id ?? authStore.user?.id
+
+    if (myId && Number(userId) === Number(myId)) {
+      authStore.clearSession()
+      logout()
+
+      if (router.currentRoute.value.name !== 'login') {
+        router.push({ name: 'login' })
+      }
     }
   })
 

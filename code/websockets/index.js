@@ -17,16 +17,23 @@ const LOBBY_EVENTS = new Set([
 app.post("/broadcast-move", (req, res) => {
   const { gameId, ...data } = req.body;
   const eventName = data.event || "move_made";
-  const gameIdStr = String(gameId);
+  const gameIdStr = gameId !== undefined && gameId !== null ? String(gameId) : null;
 
   if (server.io) {
+    // Utilizador banido
+    if (eventName === "user_banned") {
+      server.io.emit("user_banned", {
+        userId: data.userId,
+      });
+    }
     // Mantém compatibilidade com separadores antigos na criação de jogo
-    if (eventName === "game_created") {
+    else if (eventName === "game_created") {
       server.io.emit("game_created", {
         game_id: gameIdStr,
       });
-    } else {
-      // Eventos detalhados continuam apenas na sala da partida
+    }
+    // Eventos detalhados continuam apenas na sala da partida
+    else if (gameIdStr) {
       server.io.to(`game_${gameIdStr}`).emit(eventName, {
         ...data,
         game_id: gameIdStr,

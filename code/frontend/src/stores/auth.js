@@ -101,6 +101,7 @@ export const useAuthStore = defineStore('auth', () => {
     guestLogin,
     register,
     logout,
+    clearSession,
     fetchUser,
   }
 })
