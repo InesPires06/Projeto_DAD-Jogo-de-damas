@@ -63,6 +63,28 @@ const showError = (msg) => {
   }, 3000);
 };
 
+const winnerMessage = (data, isBot = false) => {
+  const reason = data.end_reason || "";
+  let reasonText = "";
+
+  if (reason === "blocked") reasonText = " (O adversário ficou bloqueado!)";
+  else if (reason === "no_pieces") reasonText = " (O adversário ficou sem peças!)";
+  else if (reason === "timeout") reasonText = " (Tempo esgotado!)";
+  else if (reason === "draw_20_moves") reasonText = " (Lei dos 20 lances sem progresso)";
+  else if (reason === "draw_forcada")
+    reasonText = " (Forçada: 3 damas vs 1 dama em 12 lances)";
+  else if (reason === "draw_repetition") reasonText = " (Repetição tripla da posição)";
+  else if (reason === "agreement") reasonText = " (Acordo mútuo)";
+
+  if (data.is_draw || reason.startsWith("draw_") || reason === "agreement") {
+    return "🤝 A partida terminou empatada!" + reasonText;
+  }
+  if (data.winner_id == authStore.user?.id) {
+    return "🎉 Parabéns! Ganhaste!" + reasonText;
+  }
+  return (isBot ? "😢 O bot ganhou." : "😢 O teu adversário ganhou.") + reasonText;
+};
+
 const formatTime = (sec) => {
   const total = Math.floor(sec);
   const m = Math.floor(total / 60)
@@ -181,6 +203,10 @@ const fetchGame = async () => {
       drawOffered.value = game.draw_offered_by == myId;
       drawOfferReceived.value = game.draw_offered_by != myId;
     }
+
+    if (game.status === "Ended") {
+      gameWinner.value = winnerMessage(game, game.is_bot);
+    }
   } catch (error) {
     console.error("Erro ao carregar jogo:", error);
   } finally {
@@ -262,10 +288,7 @@ const handleMove = async (from, to) => {
 
       if (response.data.is_game_over) {
         gameStatus.value = "Ended";
-        gameWinner.value =
-          response.data.winner_id == authStore.user?.id
-            ? "🎉 Parabéns! Ganhaste!"
-            : "😢 O bot ganhou.";
+         gameWinner.value = winnerMessage(response.data, true);
       } else {
         startCountdown(response.data.last_move_at);
       }
@@ -280,10 +303,7 @@ const handleMove = async (from, to) => {
       if (response.data.is_game_over) {
         if (timerInterval) clearInterval(timerInterval);
         gameStatus.value = "Ended";
-        gameWinner.value =
-          response.data.winner_id == authStore.user?.id
-            ? "🎉 Parabéns! Ganhaste!"
-            : "😢 O teu adversário ganhou.";
+        gameWinner.value = winnerMessage(response.data, isBotGame.value); 
       } else {
         startCountdown(response.data.last_move_at);
       }
@@ -381,8 +401,7 @@ onMounted(() => {
     if (timerInterval) clearInterval(timerInterval);
 
     if (data.is_draw) {
-      gameWinner.value = "🤝 A partida terminou empatada!";
-      return;
+       gameWinner.value = winnerMessage(data, false);
     }
 
     let reasonText = "";
@@ -661,7 +680,9 @@ const animateBotMove = async (startBoard, botMove, finalBoard) => {
           class="pt-4 border-t space-y-2"
         >
           <button
-            v-if="!isBotGame && gameStatus === 'Playing' && !drawOffered && !drawOfferReceived"
+            v-if="
+              !isBotGame && gameStatus === 'Playing' && !drawOffered && !drawOfferReceived
+            "
             @click="offerDraw"
             class="w-full py-1.5 text-xs font-semibold rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
           >
