@@ -305,6 +305,13 @@ const handleLobbyUpdated = (data) => {
     );
   }
 
+  if (data?.event === "tournament_cancelled") {
+    tournaments.value = tournaments.value.filter(
+      (t) => String(t.id) !== String(data.tournament_id)
+    );
+    return;
+  }
+
   if (data?.event?.startsWith("tournament_")) {
     fetchTournaments();
     if (data.event === "tournament_started" || data.event === "tournament_updated") {

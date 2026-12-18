@@ -21,6 +21,7 @@ class TournamentController extends Controller
                 'winner:id,name',
             ])
                 ->withCount('players')
+                ->where('status', '!=', 'cancelled')
                 ->orderByDesc('id')
                 ->get()
         );
@@ -323,6 +324,10 @@ class TournamentController extends Controller
                         'player2' => $playersById->get($match['player2_id'] ?? null)?->only(['id', 'name', 'rank_points']),
                         'winner_id' => $match['winner_id'] ?? null,
                         'status' => $match['status'] ?? 'playing',
+                        'decided_by_tiebreak' => (bool) (
+                            $match['decided_by_tiebreak']
+                            ?? ($currentGame?->is_draw && !empty($match['winner_id']))
+                        ),
                         'current_game_id' => $currentGameId,
                         'game' => $currentGame?->toArray(),
                         'previous_games' => $previousGames,

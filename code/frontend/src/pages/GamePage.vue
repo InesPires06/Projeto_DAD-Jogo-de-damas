@@ -37,6 +37,7 @@ const timeLeftP1 = ref(600);
 const timeLeftP2 = ref(600);
 let timerInterval = null;
 
+const isTournamentGame = ref(false);
 const isBotGame = ref(false);
 const botThinking = ref(false);
 
@@ -77,7 +78,8 @@ const winnerMessage = (data, isBot = false) => {
   else if (reason === "agreement") reasonText = " (Acordo mútuo)";
 
   if (data.is_draw || reason.startsWith("draw_") || reason === "agreement") {
-    return "🤝 A partida terminou empatada!" + reasonText;
+    const tiebreakText = isTournamentGame.value ? " — Avançam as peças pretas." : "";
+    return "🤝 A partida terminou empatada!" + reasonText + tiebreakText;
   }
   if (data.winner_id == authStore.user?.id) {
     return "🎉 Parabéns! Ganhaste!" + reasonText;
@@ -173,8 +175,8 @@ const fetchGame = async () => {
 
     const game = response.data;
     gameStatus.value = game.status;
-
     isBotGame.value = !!game.is_bot;
+    isTournamentGame.value = game.game_type === "tournament" || Boolean(game.tournament_id);
 
     if (game.player1) playerWhite.value.name = game.player1.name;
 
@@ -678,13 +680,19 @@ const animateBotMove = async (startBoard, botMove, finalBoard) => {
         >
           <button
             v-if="
-              !isBotGame && gameStatus === 'Playing' && !drawOffered && !drawOfferReceived
+              !isBotGame && !isTournamentGame && gameStatus === 'Playing' && !drawOffered && !drawOfferReceived
             "
             @click="offerDraw"
             class="w-full py-1.5 text-xs font-semibold rounded bg-slate-100 hover:bg-slate-200 text-slate-700"
           >
             Oferecer Empate
           </button>
+          <p
+            v-if="isTournamentGame && gameStatus === 'Playing'"
+            class="text-xs text-center text-purple-700"
+          >
+            Torneio: em caso de empate, avançam as pretas.
+          </p>
           <p v-if="drawOffered" class="text-xs text-center text-amber-700">
             Proposta de empate enviada ao adversário.
           </p>

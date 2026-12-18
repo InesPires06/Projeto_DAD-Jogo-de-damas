@@ -324,92 +324,105 @@ class GameController extends Controller
             $reason = ($opponentPieces === 0) ? 'no_pieces' : 'blocked';
             $game = GameFinisher::finish($game, $winnerId, $reason);
             $isGameOver = true;
-        } elseif ($game->is_bot && $game->current_turn === -1) {
-            // Bot joga
-            $botMoves = $engine->getAllLegalMoves($game->board_state, -1);
-            if (count($botMoves) > 0) {
-                // Preferir capturas (bot guloso)
-                usort($botMoves, fn($a, $b) => count($b['captures']) - count($a['captures']));
-                $chosen = $botMoves[0];
+        } else {
+            $drawReason = $this->checkDrawRules($game, $engine);
 
-                $path = [];
-                foreach ($chosen['captures'] as $cap) {
-                    $path[] = [
-                        'row' => $cap['landing_row'],
-                        'col' => $cap['landing_col'],
-                        'captured_row' => $cap['row'],
-                        'captured_col' => $cap['col'],
-                    ];
-                }
+            if ($drawReason !== null) {
+                $game = GameFinisher::finish($game, null, $drawReason, true);
+                $isGameOver = true;
+                $winnerId = null;
+            } elseif ($game->is_bot && $game->current_turn === -1) {
+                // Bot joga
+                $botMoves = $engine->getAllLegalMoves($game->board_state, -1);
+                if (count($botMoves) > 0) {
+                    usort($botMoves, fn($a, $b) => count($b['captures']) - count($a['captures']));
+                    $chosen = $botMoves[0];
 
-                $botMove = [
-                    'from_row' => $chosen['from_row'],
-                    'from_col' => $chosen['from_col'],
-                    'to_row' => $chosen['to_row'],
-                    'to_col' => $chosen['to_col'],
-                    'path' => $path,
-                ];
-
-                $botBoard = $engine->validateMove($game->board_state, [
-                    'from_row' => $chosen['from_row'],
-                    'from_col' => $chosen['from_col'],
-                    'to_row' => $chosen['to_row'],
-                    'to_col' => $chosen['to_col'],
-                ], -1);
-
-                if ($botBoard !== null) {
-                    // ============ CONTADORES DE EMPATE (bot) ============
-
-                    $botRowDiff = abs($chosen['to_row'] - $chosen['from_row']);
-                    $botCapture = $botRowDiff >= 2;
-                    $botPawnMove = abs($game->board_state[$chosen['from_row']][$chosen['from_col']]) === 1;
-                    if ($botCapture || $botPawnMove) {
-                        $game->moves_without_capture = 0;
-                        $game->moves_without_pawn = 0;
-                    } else {
-                        $game->moves_without_capture++;
-                        $game->moves_without_pawn++;
+                    $path = [];
+                    foreach ($chosen['captures'] as $cap) {
+                        $path[] = [
+                            'row' => $cap['landing_row'],
+                            'col' => $cap['landing_col'],
+                            'captured_row' => $cap['row'],
+                            'captured_col' => $cap['col'],
+                        ];
                     }
 
-                    $game->board_state = $botBoard;
-                    $game->current_turn = 1;
-                    $game->moves = array_merge($game->moves ?? [], [
-                        [
-                            'from_row' => $chosen['from_row'],
-                            'from_col' => $chosen['from_col'],
-                            'to_row' => $chosen['to_row'],
-                            'to_col' => $chosen['to_col'],
-                            'by' => 'bot',
-                        ]
-                    ]);
-                    $game->save();
+                    $botMove = [
+                        'from_row' => $chosen['from_row'],
+                        'from_col' => $chosen['from_col'],
+                        'to_row' => $chosen['to_row'],
+                        'to_col' => $chosen['to_col'],
+                        'path' => $path,
+                    ];
 
-                    // Verificar se bot venceu
-                    $humanPieces = 0;
-                    $humanHasMoves = false;
-                    for ($r = 0; $r < 8; $r++) {
-                        for ($c = 0; $c < 8; $c++) {
-                            if ($game->board_state[$r][$c] > 0) {
-                                $humanPieces++;
-                                if (!$humanHasMoves && count($engine->getAllLegalMoves($game->board_state, 1)) > 0) {
-                                    $humanHasMoves = true;
+                    $botBoard = $engine->validateMove($game->board_state, [
+                        'from_row' => $chosen['from_row'],
+                        'from_col' => $chosen['from_col'],
+                        'to_row' => $chosen['to_row'],
+                        'to_col' => $chosen['to_col'],
+                    ], -1);
+
+                    if ($botBoard !== null) {
+                        $botRowDiff = abs($chosen['to_row'] - $chosen['from_row']);
+                        $botCapture = $botRowDiff >= 2;
+                        $botPawnMove = abs($game->board_state[$chosen['from_row']][$chosen['from_col']]) === 1;
+                        if ($botCapture || $botPawnMove) {
+                            $game->moves_without_capture = 0;
+                            $game->moves_without_pawn = 0;
+                        } else {
+                            $game->moves_without_capture++;
+                            $game->moves_without_pawn++;
+                        }
+
+                        $game->board_state = $botBoard;
+                        $game->current_turn = 1;
+                        $game->moves = array_merge($game->moves ?? [], [
+                            [
+                                'from_row' => $chosen['from_row'],
+                                'from_col' => $chosen['from_col'],
+                                'to_row' => $chosen['to_row'],
+                                'to_col' => $chosen['to_col'],
+                                'by' => 'bot',
+                            ]
+                        ]);
+                        $game->save();
+
+                        // Verificar se bot venceu
+                        $humanPieces = 0;
+                        $humanHasMoves = false;
+                        for ($r = 0; $r < 8; $r++) {
+                            for ($c = 0; $c < 8; $c++) {
+                                if ($game->board_state[$r][$c] > 0) {
+                                    $humanPieces++;
+                                    if (!$humanHasMoves && count($engine->getAllLegalMoves($game->board_state, 1)) > 0) {
+                                        $humanHasMoves = true;
+                                    }
                                 }
                             }
                         }
+
+                        if ($humanPieces === 0 || !$humanHasMoves) {
+                            $reason = ($humanPieces === 0) ? 'no_pieces' : 'blocked';
+                            $game = GameFinisher::finish($game, null, $reason);
+                            $game->loser_user_id = $game->player1_user_id;
+                            $game->save();
+                            $isGameOver = true;
+                            $winnerId = null;
+                        } else {
+                            $botDrawReason = $this->checkDrawRules($game, $engine);
+                            if ($botDrawReason !== null) {
+                                $game = GameFinisher::finish($game, null, $botDrawReason, true);
+                                $isGameOver = true;
+                                $winnerId = null;
+                            }
+                        }
                     }
-                    if ($humanPieces === 0 || !$humanHasMoves) {
-                        $reason = ($humanPieces === 0) ? 'no_pieces' : 'blocked';
-                        $game = GameFinisher::finish($game, null, $reason);
-                        $game->loser_user_id = $game->player1_user_id;
-                        $game->save();
-                        $isGameOver = true;
-                        $winnerId = null;
-                    }
+                } else {
+                    $winnerId = $game->player1_user_id;
+                    $game = GameFinisher::finish($game, $winnerId, 'blocked');
+                    $isGameOver = true;
                 }
-            } else {
-                $winnerId = $game->player1_user_id;
-                $game = GameFinisher::finish($game, $winnerId, 'blocked');
-                $isGameOver = true;
             }
         }
 

@@ -222,6 +222,10 @@
       <div class="bg-white rounded-xl shadow p-6 space-y-4">
         <h2 class="text-lg font-bold">⚔️ Rondas e jogos</h2>
 
+        <span class="text-xs text-slate-500">
+            ⚖️ Em caso de empate, avança o jogador das peças pretas.
+          </span>
+
         <div v-if="!tournament.rounds?.length" class="text-gray-500">
           As rondas são geradas automaticamente assim que o torneio encher.
         </div>
@@ -254,10 +258,10 @@
               <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span v-if="match.game">Jogo #{{ match.game.id }}</span>
                 <span
-                  v-if="match.previous_games?.length"
+                  v-if="match.decided_by_tiebreak"
                   class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-medium"
                 >
-                  Desempate #{{ match.previous_games.length + 1 }}
+                  Empate — passaram as pretas
                 </span>
                 <span v-if="match.status === 'ended' && match.game?.end_reason">
                   · {{ endReasonLabel(match.game.end_reason) }}
@@ -532,11 +536,10 @@ const cancelTournament = async () => {
 
   submitting.value = true;
   try {
-    const response = await axios.post(
+    await axios.post(
       `${API_URL}/tournaments/${encodeURIComponent(props.id)}/cancel`
     );
-    applyTournamentData(response.data.tournament);
-    showFeedback(response.data.message || "Torneio cancelado.");
+    router.push("/lobby");
   } catch (err) {
     showFeedback(
       err.response?.data?.message || "Não foi possível cancelar o torneio.",
@@ -548,9 +551,14 @@ const cancelTournament = async () => {
 };
 
 const handleTournamentUpdated = (data) => {
-  if (String(data?.tournament_id) === String(props.id)) {
-    fetchTournament({ silent: true });
+  if (String(data?.tournament_id) !== String(props.id)) return;
+
+  if (data?.event === "tournament_cancelled") {
+    router.push("/lobby");
+    return;
   }
+
+  fetchTournament({ silent: true });
 };
 
 onMounted(() => {

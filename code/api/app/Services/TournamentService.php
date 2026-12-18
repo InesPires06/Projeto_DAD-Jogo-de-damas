@@ -172,46 +172,26 @@ class TournamentService
         $match = $bracket['rounds'][$foundRoundIdx]['matches'][$foundMatchIdx];
 
         // Empate: cria automaticamente jogo de desempate com cores trocadas
-        if ($game->is_draw || $game->winner_user_id === null) {
-            $rematch = self::createTournamentGame(
-                $tournament,
-                (int) $game->player2_user_id,
-                (int) $game->player1_user_id,
-                $roundNumber
-            );
+        $decidedByTiebreak = $game->is_draw || $game->winner_user_id === null;
 
-            $match['game_ids'][] = (int) $rematch->id;
-            $match['current_game_id'] = (int) $rematch->id;
-            $bracket['rounds'][$foundRoundIdx]['matches'][$foundMatchIdx] = $match;
+        if ($decidedByTiebreak) {
+            // Em caso de empate no torneio, avança o jogador das peças pretas (player2)
+            $winnerId = (int) $game->player2_user_id;
+            $loserId = (int) $game->player1_user_id;
+        } else {
+            $winnerId = (int) $game->winner_user_id;
+            $loserId = ($winnerId === (int) $game->player1_user_id)
+                ? (int) $game->player2_user_id
+                : (int) $game->player1_user_id;
+        }
 
-            $tournament->bracket = $bracket;
-            $tournament->save();
-
-            $rematchId = (int) $rematch->id;
-
-            DB::afterCommit(function () use ($rematchId, $tournamentId) {
-                WebSocketService::broadcast([
-                    'gameId' => $rematchId,
-                    'event' => 'game_created',
-                ]);
-
-                WebSocketService::broadcast([
-                    'tournamentId' => $tournamentId,
-                    'event' => 'tournament_updated',
-                ]);
-            });
-
+        if (!$winnerId) {
             return;
         }
 
-        // Vitória definida
-        $winnerId = (int) $game->winner_user_id;
-        $loserId = ($winnerId === (int) $game->player1_user_id)
-            ? (int) $game->player2_user_id
-            : (int) $game->player1_user_id;
-
         $match['winner_id'] = $winnerId;
         $match['status'] = 'ended';
+        $match['decided_by_tiebreak'] = $decidedByTiebreak;
         $bracket['rounds'][$foundRoundIdx]['matches'][$foundMatchIdx] = $match;
 
         $totalRounds = (int) ($bracket['total_rounds'] ?? log(max(2, (int) $tournament->max_players), 2));
