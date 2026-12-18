@@ -262,15 +262,22 @@ const showError = (msg) => {
   }, 3000);
 };
 
+let latestFetchId = 0;
+
 // Jogos
 const fetchGames = async () => {
+  const requestId = ++latestFetchId;
   try {
     const response = await axios.get(`${apiUrl}/games`);
-    games.value = response.data;
+    if (requestId === latestFetchId) {
+      games.value = response.data;
+    }
   } catch (error) {
     console.error("Erro ao carregar jogos:", error);
   } finally {
-    isLoading.value = false;
+    if (requestId === latestFetchId) {
+      isLoading.value = false;
+    }
   }
 };
 
@@ -287,7 +294,12 @@ const fetchTournaments = async () => {
   }
 };
 
-const handleGameCreated = () => {
+const handleLobbyUpdated = (data) => {
+  if (data?.event === "game_cancelled" || data?.event === "game_over") {
+    games.value = games.value.filter(
+      (g) => String(g.id) !== String(data.game_id)
+    );
+  }
   fetchGames();
 };
 
@@ -426,14 +438,13 @@ const joinGame = async (game) => {
 };
 
 onMounted(() => {
+  socket.on("lobby_updated", handleLobbyUpdated);
   fetchGames();
   fetchTournaments();
-
-  socket.on("game_created", handleGameCreated);
 });
 
 onUnmounted(() => {
-  socket.off("game_created", handleGameCreated);
+  socket.off("lobby_updated", handleLobbyUpdated);
   socket.disconnect();
 });
 </script>

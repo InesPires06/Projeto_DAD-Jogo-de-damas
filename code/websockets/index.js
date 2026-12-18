@@ -7,29 +7,43 @@ app.use(express.json());
 
 const httpServer = http.createServer(app);
 
+const LOBBY_EVENTS = new Set([
+  "game_created",
+  "game_started",
+  "game_cancelled",
+  "game_over",
+]);
+
 app.post("/broadcast-move", (req, res) => {
   const { gameId, ...data } = req.body;
+  const eventName = data.event || "move_made";
+  const gameIdStr = String(gameId);
 
   if (server.io) {
-
-    // Novo jogo criado: atualizar todos os Lobbies
-    if (data.event === "game_created") {
+    // Mantém compatibilidade com separadores antigos na criação de jogo
+    if (eventName === "game_created") {
       server.io.emit("game_created", {
-        game_id: String(gameId),
+        game_id: gameIdStr,
+      });
+    } else {
+      // Eventos detalhados continuam apenas na sala da partida
+      server.io.to(`game_${gameIdStr}`).emit(eventName, {
+        ...data,
+        game_id: gameIdStr,
       });
     }
 
-    // Restantes eventos: enviar apenas aos jogadores da partida
-    else {
-      server.io.to(`game_${gameId}`).emit(data.event || "move_made", {
-        ...data,
-        game_id: String(gameId),
+    // Evento leve para atualizar todos os lobbies sem colidir com GamePage.vue
+    if (LOBBY_EVENTS.has(eventName)) {
+      server.io.emit("lobby_updated", {
+        event: eventName,
+        game_id: gameIdStr,
       });
     }
   }
 
   res.status(200).json({
-    message: "Broadcast enviado com sucesso!"
+    message: "Broadcast enviado com sucesso!",
   });
 });
 

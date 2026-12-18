@@ -94,10 +94,12 @@ class GameController extends Controller
             return $game;
         });
 
-        WebSocketService::broadcast([
-            'gameId' => $game->id,
-            'event' => 'game_created',
-        ]);
+        if (!$isBot) {
+            WebSocketService::broadcast([
+                'gameId' => $game->id,
+                'event' => 'game_created',
+            ]);
+        }
 
         return response()->json([
             'message' => 'Jogo criado com sucesso',
@@ -201,6 +203,11 @@ class GameController extends Controller
             $game->ended_at = now();
             $game->save();
         });
+
+        WebSocketService::broadcast([
+            'gameId' => $game->id,
+            'event' => 'game_cancelled',
+        ]);
 
         return response()->json(['message' => 'Jogo cancelado.'], 200);
     }
