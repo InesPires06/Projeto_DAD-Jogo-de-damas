@@ -53,7 +53,9 @@ class GameController extends Controller
             }
         }
 
-        $game = DB::transaction(function () use ($user, $isBot, $gameType, $stake, $timeLimit) {
+        $initialBoard = $this->getInitialBoard();
+
+        $game = DB::transaction(function () use ($user, $isBot, $gameType, $stake, $timeLimit, $initialBoard) {
             $game = Game::create([
                 'type' => '3',
                 'player1_user_id' => $user->id,
@@ -63,13 +65,14 @@ class GameController extends Controller
                 'game_type' => $gameType,
                 'status' => $isBot ? 'Playing' : 'Pending',
                 'is_bot' => $isBot,
-                'board_state' => $this->getInitialBoard(),
+                'board_state' => $initialBoard,
                 'current_turn' => 1,
                 'time_left_p1' => $timeLimit,
                 'time_left_p2' => $timeLimit,
                 'began_at' => now(),
                 'last_move_at' => null,
                 'moves' => [],
+                'position_hashes' => [$this->positionHash($initialBoard, 1)],
                 'total_time' => 0,
                 'player1_points' => 0,
                 'player2_points' => 0,
@@ -228,10 +231,24 @@ class GameController extends Controller
 
         $engine = new GameEngine();
         $player = $game->current_turn;
+        $currentBoard = $game->board_state;
         $newBoard = $engine->validateMove($game->board_state, $move, $player);
 
         if ($newBoard === null) {
             return response()->json(['error' => 'Movimento inválido.'], 422);
+        }
+
+        $rowDiff = abs($move['to_row'] - $move['from_row']);
+        $isCapture = $rowDiff >= 2;
+        $pieceMoved = $currentBoard[$move['from_row']][$move['from_col']];
+        $isPawnMove = abs($pieceMoved) === 1;
+
+        if ($isCapture || $isPawnMove) {
+            $game->moves_without_capture = 0;
+            $game->moves_without_pawn = 0;
+        } else {
+            $game->moves_without_capture++;
+            $game->moves_without_pawn++;
         }
 
         // Aplicar movimento humano
@@ -303,6 +320,19 @@ class GameController extends Controller
                 ], -1);
 
                 if ($botBoard !== null) {
+                    // ============ CONTADORES DE EMPATE (bot) ============
+
+                    $botRowDiff = abs($chosen['to_row'] - $chosen['from_row']);
+                    $botCapture = $botRowDiff >= 2;
+                    $botPawnMove = abs($game->board_state[$chosen['from_row']][$chosen['from_col']]) === 1;
+                    if ($botCapture || $botPawnMove) {
+                        $game->moves_without_capture = 0;
+                        $game->moves_without_pawn = 0;
+                    } else {
+                        $game->moves_without_capture++;
+                        $game->moves_without_pawn++;
+                    }
+
                     $game->board_state = $botBoard;
                     $game->current_turn = 1;
                     $game->moves = array_merge($game->moves ?? [], [
@@ -378,6 +408,88 @@ class GameController extends Controller
         ], 200);
     }
 
+
+    private function checkDrawRules(Game $game, GameEngine $engine): ?string
+    {
+        // lei dos 20 lances (20 por cada cor = 40 totais)
+        if ($game->moves_without_capture >= 40) {
+            return 'draw_20_moves';
+        }
+
+        // 12 lances — 3 damas vs 1 dama, sem peões, dama no rio
+        $whiteKings = 0;
+        $blackKings = 0;
+        $whitePawns = 0;
+        $blackPawns = 0;
+        $whiteKingInRio = false;
+        $blackKingInRio = false;
+
+        for ($r = 0; $r < 8; $r++) {
+            for ($c = 0; $c < 8; $c++) {
+                $p = $game->board_state[$r][$c];
+                if ($p === 1)
+                    $whitePawns++;
+                if ($p === -1)
+                    $blackPawns++;
+                if ($p === 2) {
+                    $whiteKings++;
+                    if ($r + $c === 7)
+                        $whiteKingInRio = true;
+                }
+                if ($p === -2) {
+                    $blackKings++;
+                    if ($r + $c === 7)
+                        $blackKingInRio = true;
+                }
+            }
+        }
+
+        $isForcadaConfig = ($whitePawns === 0 && $blackPawns === 0)
+            && (
+                ($whiteKings === 3 && $blackKings === 1 && $whiteKingInRio)
+                || ($blackKings === 3 && $whiteKings === 1 && $blackKingInRio)
+            );
+
+        if ($isForcadaConfig) {
+            if (!$game->forcada_active) {
+                $game->forcada_active = true;
+                $game->forcada_count = 0;
+                $game->save();
+            } else {
+                $game->forcada_count++;
+                $game->save();
+                if ($game->forcada_count >= 12) {
+                    return 'draw_forcada';
+                }
+            }
+        } else {
+            if ($game->forcada_active) {
+                $game->forcada_active = false;
+                $game->forcada_count = 0;
+                $game->save();
+            }
+        }
+
+        // repetição de posições (3 vezes a mesma posição com o mesmo jogador a jogar)
+        $hash = $this->positionHash($game->board_state, $game->current_turn);
+        $hashes = $game->position_hashes ?? [];
+        $hashes[] = $hash;
+        $game->position_hashes = $hashes;
+        $game->save();
+
+        $count = array_count_values($hashes)[$hash] ?? 0;
+        if ($count >= 3) {
+            return 'draw_repetition';
+        }
+
+        return null;
+    }
+
+    private function positionHash(array $board, int $turn): string
+    {
+        return md5(json_encode($board) . '|' . $turn);
+    }
+
     public function resign(Request $request, $id)
     {
         $game = Game::findOrFail($id);
@@ -417,9 +529,11 @@ class GameController extends Controller
 
         $player = (int) $game->current_turn;
 
-        if (!$user
+        if (
+            !$user
             || ($player === 1 && (int) $user->id !== (int) $game->player1_user_id)
-            || ($player === -1 && ($game->is_bot || (int) $user->id !== (int) $game->player2_user_id))) {
+            || ($player === -1 && ($game->is_bot || (int) $user->id !== (int) $game->player2_user_id))
+        ) {
             return response()->json([], 200);
         }
 
