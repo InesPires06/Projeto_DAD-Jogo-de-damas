@@ -1,3 +1,4 @@
+
 <template>
   <div class="space-y-6">
     <!-- Erros -->
@@ -73,7 +74,10 @@
         </button>
       </div>
 
-      <div v-if="isLoadingTournaments" class="text-center py-6 text-slate-500">
+      <div
+        v-if="isLoadingTournaments"
+        class="text-center py-6 text-slate-500"
+      >
         A carregar torneios...
       </div>
 
@@ -104,7 +108,13 @@
                 ? 'bg-green-100 text-green-700'
                 : 'bg-slate-100 text-slate-600'"
             >
-              {{ tournament.status === 'open' ? 'Aberto' : tournament.status }}
+              {{
+                tournament.status === 'open'
+                  ? 'Aberto'
+                  : tournament.status === 'full'
+                    ? 'Cheio'
+                    : tournament.status
+              }}
             </span>
           </div>
 
@@ -128,35 +138,14 @@
             </p>
           </div>
 
-          <div class="flex gap-2 pt-2">
+          <!-- Apenas Ver torneio -->
+          <div class="pt-2">
             <button
               @click="viewTournament(tournament.id)"
-              class="flex-1 bg-slate-700 hover:bg-slate-600 text-white py-2 rounded-lg text-sm"
+              class="w-full bg-slate-700 hover:bg-slate-600 text-white py-2 rounded-lg text-sm"
             >
               Ver torneio
             </button>
-
-            <button
-              v-if="canJoin(tournament)"
-              @click="joinTournament(tournament.id)"
-              class="flex-1 bg-purple-600 hover:bg-purple-500 text-white py-2 rounded-lg text-sm"
-            >
-              Inscrever
-            </button>
-
-            <span
-              v-else-if="isRegistered(tournament)"
-              class="flex-1 text-center bg-green-100 text-green-700 py-2 rounded-lg text-sm"
-            >
-              Inscrito
-            </span>
-
-            <span
-              v-else
-              class="flex-1 text-center bg-slate-100 text-slate-500 py-2 rounded-lg text-sm"
-            >
-              Indisponível
-            </span>
           </div>
         </div>
       </div>
@@ -168,7 +157,10 @@
         🎮 Jogos disponíveis
       </h2>
 
-      <div v-if="isLoading" class="text-center py-10 text-slate-500">
+      <div
+        v-if="isLoading"
+        class="text-center py-10 text-slate-500"
+      >
         A carregar jogos do servidor...
       </div>
 
@@ -179,7 +171,10 @@
         Nenhum jogo ativo no momento.
       </div>
 
-      <div v-else class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div
+        v-else
+        class="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
+      >
         <div
           v-for="game in games"
           :key="game.id"
@@ -208,7 +203,10 @@
 
             <p class="text-sm text-slate-700">
               Jogador 2:
-              {{ game.player2?.name || (game.is_bot ? '🤖 Bot' : 'À espera de oponente...') }}
+              {{
+                game.player2?.name ||
+                (game.is_bot ? '🤖 Bot' : 'À espera de oponente...')
+              }}
             </p>
           </div>
 
@@ -258,6 +256,7 @@ const isAdmin = computed(() =>
 
 const showError = (msg) => {
   errorMessage.value = msg;
+
   setTimeout(() => {
     errorMessage.value = "";
   }, 3000);
@@ -292,45 +291,14 @@ const handleGameCreated = () => {
   fetchGames();
 };
 
+// Criar torneio
 const createTournament = () => {
   router.push("/tournaments/create");
 };
 
+// Ver detalhes do torneio
 const viewTournament = (id) => {
   router.push(`/tournaments/${id}`);
-};
-
-const isRegistered = (tournament) => {
-  if (!authStore.user?.id) return false;
-
-  return tournament.players?.some(
-    player => player.id === authStore.user.id
-  ) ?? false;
-};
-
-const canJoin = (tournament) => {
-  const count = tournament.players_count ?? tournament.players?.length ?? 0;
-
-  return (
-    authStore.isLoggedIn &&
-    !authStore.isGuest &&
-    tournament.status === "open" &&
-    count < tournament.max_players &&
-    !isRegistered(tournament)
-  );
-};
-
-const joinTournament = async (id) => {
-  try {
-    await axios.post(`${apiUrl}/tournaments/${id}/join`);
-
-    showError("Inscrição realizada com sucesso!");
-    await fetchTournaments();
-  } catch (error) {
-    showError(
-      error.response?.data?.message || "Erro ao inscrever no torneio."
-    );
-  }
 };
 
 // Helpers dos jogos

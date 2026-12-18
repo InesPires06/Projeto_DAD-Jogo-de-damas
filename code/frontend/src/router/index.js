@@ -8,6 +8,7 @@ import WalletPage from '@/pages/WalletPage.vue'
 import RankingPage from '@/pages/RankingPage.vue'
 import AdminDashboard from '@/pages/AdminDashboard.vue'
 import CreateTournamentPage from "@/pages/CreateTournamentPage.vue";
+import TournamentDetails from '@/pages/TournamentDetails.vue';
 
 // Páginas criadas em src/pages/auth/
 import LoginPage from '@/pages/auth/LoginPage.vue'
@@ -68,6 +69,12 @@ const router = createRouter({
       path: "/tournaments/create",
       name: "create-tournament",
       component: CreateTournamentPage
+    },
+    {
+      path: '/tournaments/:id',
+      name: 'tournament-details',
+      component: TournamentDetails,
+      props: true,
     },
   ],
 })

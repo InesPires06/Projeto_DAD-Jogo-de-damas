@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Tournament;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Models\CoinTransaction;
+use App\Models\CoinTransactionType;
 
 class TournamentController extends Controller
 {
@@ -96,17 +98,34 @@ class TournamentController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($user->coins_balance < $tournament->entry_fee) {
+            $fee = $tournament->entry_fee;
+
+            if ($user->coins_balance < $fee) {
                 return response()->json([
                     'message' => 'Não tens moedas suficientes para a inscrição.'
                 ], 400);
             }
 
-            $user->decrement('coins_balance', $tournament->entry_fee);
+            // Descontar moedas
+            if ($fee > 0) {
+                $user->decrement('coins_balance', $fee);
 
+                // Registar transação na carteira
+                // Substituir pelo ID do tipo de transação de inscrição
+                CoinTransaction::create([
+                    'user_id' => $user->id,
+                    'coin_transaction_type_id' => CoinTransactionType::where('name', 'Tournament entry')
+                        ->where('type', 'D')
+                        ->value('id'),
+                    'coins' => -$fee,
+                    'transaction_datetime' => now(),
+                ]);
+            }
+
+            // Inscrever jogador
             $tournament->players()->attach($user->id);
 
-            // Atualizar estado se atingir o limite
+            // Atualizar estado do torneio
             $playerCount = $tournament->players()->count();
 
             if ($playerCount >= $tournament->max_players) {
@@ -117,6 +136,8 @@ class TournamentController extends Controller
 
             return response()->json([
                 'message' => 'Inscrição realizada com sucesso!',
+                'coins_deducted' => $fee,
+                'new_balance' => $user->fresh()->coins_balance,
                 'tournament' => $tournament->load('players')
                     ->loadCount('players'),
             ]);
