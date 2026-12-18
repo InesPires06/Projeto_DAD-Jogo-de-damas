@@ -118,7 +118,12 @@ class GameController extends Controller
             ], 403);
         }
 
-        return response()->json($game, 200);
+        $data = $game->toArray();
+        $data['elapsed_seconds'] = ($game->status === 'Playing' && $game->last_move_at)
+            ? abs((int) now()->diffInSeconds($game->last_move_at))
+            : 0;
+
+        return response()->json($data, 200);
     }
 
     public function join(Request $request, $id)
@@ -393,6 +398,10 @@ class GameController extends Controller
             }
         }
 
+        $isDraw = $isGameOver
+            && $winnerId === null
+            && (str_starts_with($game->end_reason ?? '', 'draw_') || ($game->end_reason ?? '') === 'agreement');
+
         // Broadcast
         $wsPayload = [
             'gameId' => $game->id,
@@ -403,13 +412,14 @@ class GameController extends Controller
             $wsPayload['event'] = 'game_over';
             $wsPayload['winner_id'] = $winnerId;
             $wsPayload['end_reason'] = $game->end_reason;
+            $wsPayload['is_draw'] = $isDraw;
         } else {
             $wsPayload['event'] = 'move_made';
             $wsPayload['time_left_p1'] = $game->time_left_p1;
             $wsPayload['time_left_p2'] = $game->time_left_p2;
             $wsPayload['last_move_at'] = $game->last_move_at?->toIso8601String();
+            $wsPayload['elapsed_seconds'] = 0;
         }
-
         WebSocketService::broadcast($wsPayload);
 
         return response()->json([
@@ -423,6 +433,9 @@ class GameController extends Controller
             'time_left_p1' => $game->time_left_p1,
             'time_left_p2' => $game->time_left_p2,
             'last_move_at' => $game->last_move_at?->toIso8601String(),
+            'elapsed_seconds' => 0,
+            'end_reason' => $game->end_reason,
+            'is_draw' => $isDraw,
         ], 200);
     }
 
@@ -714,10 +727,10 @@ class GameController extends Controller
         }
 
         $elapsed = abs((int) $now->diffInSeconds($lastMoveAt));
-        $currentPlayerTime = (int) ($game->current_turn === 1 ? $game->time_left_p1 : $game->time_left_p2);
+        $currentPlayerTime = (int) ((int) $game->current_turn === 1 ? $game->time_left_p1 : $game->time_left_p2);
 
         if ($elapsed >= $currentPlayerTime) {
-            if ($game->current_turn === 1) {
+            if ((int) $game->current_turn === 1) {
                 $game->time_left_p1 = 0;
                 $winnerId = $game->player2_user_id;
             } else {
@@ -738,6 +751,7 @@ class GameController extends Controller
             'status' => 'Playing',
             'elapsed' => $elapsed,
             'time_left' => $currentPlayerTime - $elapsed,
+            'last_move_at' => $lastMoveAt->toIso8601String(),
         ]);
     }
 }
