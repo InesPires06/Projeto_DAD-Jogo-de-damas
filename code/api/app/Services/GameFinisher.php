@@ -48,7 +48,7 @@ class GameFinisher
 
             $loserId = null;
             if (!$draw && $winnerId !== null) {
-                $loserId = ($winnerId === $game->player1_user_id)
+                $loserId = ((int) $winnerId === (int) $game->player1_user_id)
                     ? $game->player2_user_id
                     : $game->player1_user_id;
             }
@@ -62,8 +62,14 @@ class GameFinisher
             $game->total_time = $game->began_at ? abs($game->began_at->diffInSeconds($game->ended_at)) : 0;
             $game->save();
 
-            if ($game->game_type === 'ranked' && !$game->is_bot && $game->player2_user_id) {
-                self::settleRanked($game, $draw);
+            if (!$game->is_bot && $game->player2_user_id) {
+                if ($game->game_type === 'ranked') {
+                    self::settleRankedCoins($game, $draw);
+                }
+
+                if (in_array($game->game_type, ['ranked', 'tournament'], true)) {
+                    self::updateElo($game, $draw);
+                }
             }
 
             if ($game->game_type === 'tournament' && $game->tournament_id) {
@@ -74,26 +80,65 @@ class GameFinisher
         });
     }
 
-    private static function settleRanked(Game $game, bool $draw): void
+    private static function settleRankedCoins(Game $game, bool $draw): void
     {
         $stake = (int) $game->stake;
-        $p1 = User::findOrFail($game->player1_user_id);
-        $p2 = User::findOrFail($game->player2_user_id);
+        if ($stake <= 0) {
+            return;
+        }
+
+        [$p1, $p2] = self::lockPlayers($game);
 
         if ($draw) {
             self::credit($p1, $game, $stake);
             self::credit($p2, $game, $stake);
-            $s1 = 0.5;
-        } else {
-            $winner = ($game->winner_user_id === $p1->id) ? $p1 : $p2;
-            self::credit($winner, $game, $stake * 2);
-            $s1 = ($winner->id === $p1->id) ? 1 : 0;
+            return;
         }
 
+        if ($game->winner_user_id !== null) {
+            $winner = ((int) $game->winner_user_id === (int) $p1->id) ? $p1 : $p2;
+            self::credit($winner, $game, $stake * 2);
+        }
+    }
+
+    private static function updateElo(Game $game, bool $draw): void
+    {
+        if (!$draw && $game->winner_user_id === null) {
+            return;
+        }
+
+        [$p1, $p2] = self::lockPlayers($game);
+
+        // Em torneio, mesmo que as pretas avancem na chave por empate, o resultado no tabuleiro é 0.5 para ELO
+        $s1 = $draw
+            ? 0.5
+            : (((int) $game->winner_user_id === (int) $p1->id) ? 1.0 : 0.0);
+
         $e1 = 1 / (1 + pow(10, ($p2->rank_points - $p1->rank_points) / 400));
+
         $p1->rank_points = max(0, (int) round($p1->rank_points + self::ELO_K * ($s1 - $e1)));
         $p2->rank_points = max(0, (int) round($p2->rank_points + self::ELO_K * ((1 - $s1) - (1 - $e1))));
         $p1->save();
         $p2->save();
+    }
+
+    /**
+     * @return array{0: User, 1: User}
+     */
+    private static function lockPlayers(Game $game): array
+    {
+        $ids = [(int) $game->player1_user_id, (int) $game->player2_user_id];
+        sort($ids);
+
+        $users = User::whereIn('id', $ids)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        return [
+            $users->get($game->player1_user_id),
+            $users->get($game->player2_user_id),
+        ];
     }
 }
