@@ -17,7 +17,7 @@ spec:
       priorityClassName: high-priority
       containers:
         - name: ws
-          image: registry-172.22.21.115.sslip.io/dad-group-5/ws:v1.0.12
+          image: registry-172.22.21.115.sslip.io/dad-group-5/ws:v1.0.13
           ports:
             - containerPort: 3000
           readinessProbe:
