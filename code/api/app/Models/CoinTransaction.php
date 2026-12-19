@@ -14,6 +14,7 @@ class CoinTransaction extends Model
     {
         return [
             'transaction_datetime' => 'datetime',
+            'custom' => 'array',
         ];
     }
 
